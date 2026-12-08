@@ -65,7 +65,7 @@ jobs:
               implementation("org.osmdroid:osmdroid-android:6.1.18")
           }
           EOF
-                - name: Stable signing key
+      - name: Stable signing key
         run: |
           mkdir -p ~/.android
           cp debug.keystore ~/.android/debug.keystore
