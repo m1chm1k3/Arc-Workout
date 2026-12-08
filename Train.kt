@@ -1,6 +1,19 @@
 package com.michael.arcworkout
 
 import android.Manifest
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -78,30 +91,106 @@ fun TrainScreen(data: PlanData, mode: String?, setMode: (String?) -> Unit) {
 }
 
 @Composable
+private fun TrainRow(t: String, info: DayInfo, star: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TypeBadge(t, 52.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(typeLabel(t), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                if (star) { Spacer(Modifier.width(6.dp)); ArcIcon(Ic.STAR, tint = MaterialTheme.colorScheme.primary, size = 16.dp) }
+            }
+            Muted(typeHint(t))
+        }
+        if (info.done.contains(t)) ArcIcon(Ic.CHECK, tint = MaterialTheme.colorScheme.primary, stroke = 2.4f)
+        else if (info.planned.contains(t)) Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+    }
+}
+
+/** Long-press lifts the card (3D "select" look) and reveals Favorite / Delete. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CustomItem(
+    c: Custom, info: DayInfo, selected: Boolean,
+    onTap: () -> Unit, onLongPress: () -> Unit, onFav: () -> Unit, onDelete: () -> Unit
+) {
+    val t = "X${c.id}"
+    val lift by animateFloatAsState(if (selected) 1f else 0f, spring(0.6f, 380f), label = "lift")
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    Column(Modifier.zIndex(if (selected) 1f else 0f)) {
+        Box(
+            Modifier.fillMaxWidth()
+                .graphicsLayer {
+                    val sc = 1f + 0.045f * lift
+                    scaleX = sc; scaleY = sc
+                    translationY = -10.dp.toPx() * lift
+                    rotationX = -5f * lift
+                    cameraDistance = 14f * density.density
+                    shadowElevation = 26.dp.toPx() * lift
+                    shape = RoundedCornerShape(24.dp)
+                    clip = false
+                }
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() }, indication = null,
+                    onClick = onTap,
+                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLongPress() }
+                )
+        ) {
+            ArcCard { TrainRow(t, info, star = c.fav) }
+        }
+        AnimatedVisibility(visible = selected, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ArcButton(onClick = onFav, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                    ArcIcon(Ic.STAR, tint = Color.White, size = 18.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (c.fav) tr("Lepas favorit", "Unfavorite") else tr("Favorit", "Favorite"), fontWeight = FontWeight.SemiBold)
+                }
+                ArcButton(onClick = onDelete, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = RED)) {
+                    ArcIcon(Ic.CLOSE, tint = Color.White, size = 18.dp, stroke = 2.2f)
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("Hapus", "Delete"), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TrainMenu(data: PlanData, setMode: (String?) -> Unit) {
     val info = data.info(LocalDate.now())
     var adding by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
-    val customs = remember(tick) { Prefs.customs() }
+    var selectedId by remember { mutableStateOf<Int?>(null) }
+    var confirmDelete by remember { mutableStateOf<Custom?>(null) }
+    val customs = remember(tick) { Prefs.customs().sortedByDescending { it.fav } }
     if (adding) AddCustomDialog({ adding = false }) { adding = false; tick++ }
+    confirmDelete?.let { c ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text(tr("Hapus \"${c.name}\"?", "Delete \"${c.name}\"?"), fontWeight = FontWeight.Bold) },
+            text = { Text(tr("Riwayat latihan yang sudah tersimpan tetap ada.", "Sessions you already saved stay in your history.")) },
+            confirmButton = {
+                TextButton(onClick = { Prefs.deleteCustom(c.id); confirmDelete = null; selectedId = null; tick++ }) { Text(tr("Hapus", "Delete"), color = RED) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(tr("Batal", "Cancel")) } }
+        )
+    }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         ScreenTitle(tr("Latihan", "Train"), icon = Ic.BOLT)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            (ALL_TYPES + customs.map { "X${it.id}" }).forEachIndexed { i, t ->
-                Box(Modifier.appear(i)) {
-                    ArcCard(onClick = { setMode(t) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TypeBadge(t, 52.dp)
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(typeLabel(t), fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                Muted(typeHint(t))
-                            }
-                            if (info.done.contains(t)) ArcIcon(Ic.CHECK, tint = MaterialTheme.colorScheme.primary, stroke = 2.4f)
-                            else if (info.planned.contains(t)) Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                        }
-                    }
-                }
+            ALL_TYPES.forEachIndexed { i, t ->
+                Box(Modifier.appear(i)) { ArcCard(onClick = { setMode(t) }) { TrainRow(t, info) } }
+            }
+            customs.forEach { c ->
+                CustomItem(
+                    c, info, selected = selectedId == c.id,
+                    onTap = { if (selectedId != null) selectedId = null else setMode("X${c.id}") },
+                    onLongPress = { selectedId = c.id },
+                    onFav = { Prefs.toggleFavCustom(c.id); selectedId = null; tick++ },
+                    onDelete = { confirmDelete = c }
+                )
             }
             ArcCard(onClick = { adding = true }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -109,7 +198,7 @@ private fun TrainMenu(data: PlanData, setMode: (String?) -> Unit) {
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(tr("Tambah jenis olahraga", "Add activity type"), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Muted(tr("Nama, fokus (kaki, tangan, ...), durasi", "Name, focus (legs, arms, ...), duration"))
+                        Muted(tr("Nama, fokus (kaki, tangan, ...), durasi. Tahan lama untuk favorit / hapus.", "Name, focus (legs, arms, ...), duration. Long-press to favorite / delete."))
                     }
                 }
             }

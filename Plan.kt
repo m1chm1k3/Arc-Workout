@@ -41,7 +41,9 @@ class PlanData(val workouts: List<Workout>, val notes: Map<String, String>, val 
 
     fun planned(d: LocalDate): List<String> {
         val o = overrides[d.toString()]
-        return if (o != null) (if (o.isBlank()) emptyList() else o.split(",")) else Prefs.weekly(d.dayOfWeek)
+        val raw = if (o != null) (if (o.isBlank()) emptyList() else o.split(",")) else Prefs.weekly(d.dayOfWeek)
+        val ok = Prefs.customs().map { "X${it.id}" }.toSet()
+        return raw.filter { !it.startsWith("X") || it in ok }
     }
 
     fun info(d: LocalDate, today: LocalDate = LocalDate.now()): DayInfo {

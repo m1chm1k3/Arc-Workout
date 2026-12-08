@@ -11,7 +11,7 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 
-data class Custom(val id: Int, val name: String, val focus: String, val minutes: Int)
+data class Custom(val id: Int, val name: String, val focus: String, val minutes: Int, val fav: Boolean = false)
 data class AlarmItem(val id: Int, val hour: Int, val min: Int, val days: Int, val on: Boolean, val label: String)
 data class BodyEntry(val ts: Long, val kind: String, val value: Double)
 
@@ -90,15 +90,27 @@ object Prefs {
         get() = sp.getString("uname", "Michael") ?: "Michael"
         set(v) { sp.edit().putString("uname", v).apply() }
 
-    // ---- custom workout types
+    // ---- custom workout types (format: id|focus|minutes|fav|name, older lines without fav still load)
     fun customs(): List<Custom> = (sp.getString("customs", "") ?: "").lines().filter { it.isNotBlank() }.mapNotNull { l ->
-        val p = l.split("|", limit = 4)
+        val p = l.split("|", limit = 5)
         val id = p.getOrNull(0)?.toIntOrNull()
-        if (p.size < 4 || id == null) null else Custom(id, p[3], p[1], p[2].toIntOrNull() ?: 0)
+        when {
+            id == null -> null
+            p.size >= 5 -> Custom(id, p[4], p[1], p[2].toIntOrNull() ?: 0, p[3] == "1")
+            p.size == 4 -> Custom(id, p[3], p[1], p[2].toIntOrNull() ?: 0)
+            else -> null
+        }
+    }
+    private fun saveCustoms(l: List<Custom>) {
+        sp.edit().putString("customs", l.joinToString("\n") { "${it.id}|${it.focus}|${it.minutes}|${if (it.fav) 1 else 0}|${it.name.replace("|", " ").replace("\n", " ")}" }).apply()
     }
     fun addCustom(name: String, focus: String, minutes: Int) {
-        val l = customs() + Custom((customs().maxOfOrNull { it.id } ?: 0) + 1, name, focus, minutes)
-        sp.edit().putString("customs", l.joinToString("\n") { "${it.id}|${it.focus}|${it.minutes}|${it.name.replace("|", " ").replace("\n", " ")}" }).apply()
+        saveCustoms(customs() + Custom((customs().maxOfOrNull { it.id } ?: 0) + 1, name, focus, minutes))
+    }
+    fun toggleFavCustom(id: Int) { saveCustoms(customs().map { if (it.id == id) it.copy(fav = !it.fav) else it }) }
+    fun deleteCustom(id: Int) {
+        saveCustoms(customs().filter { it.id != id })
+        DayOfWeek.entries.forEach { d -> setWeekly(d, weekly(d).filter { it != "X$id" }) }
     }
 
     // ---- alarms
