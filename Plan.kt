@@ -29,7 +29,7 @@ data class DayInfo(val date: LocalDate, val planned: List<String>, val done: Set
 
 fun dayOf(ts: Long): LocalDate = Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).toLocalDate()
 
-class PlanData(val workouts: List<Workout>, val notes: Map<String, String>, val overrides: Map<String, String>) {
+class PlanData(val workouts: List<Workout>, val notes: Map<String, String>, val overrides: Map<String, String>, val sets: List<ArmSet> = emptyList()) {
     private val doneByDay: Map<String, Set<String>> =
         workouts.groupBy { dayOf(it.startTs).toString() }.mapValues { e -> e.value.map { it.type }.toSet() }
 
@@ -92,24 +92,15 @@ fun rememberPlanData(): PlanData {
     val w by dao.workoutsFlow().collectAsState(emptyList<Workout>())
     val n by dao.notesFlow().collectAsState(emptyList<DayNote>())
     val o by dao.overridesFlow().collectAsState(emptyList<DayOverride>())
-    return remember(w, n, o) { PlanData(w, n.associate { it.day to it.note }, o.associate { it.day to it.items }) }
+    val st by dao.setsFlow().collectAsState(emptyList<ArmSet>())
+    return remember(w, n, o, st) { PlanData(w, n.associate { it.day to it.note }, o.associate { it.day to it.items }, st) }
 }
 
-/** Keeps the home-screen widget fresh. */
+/** Keeps the home-screen widgets fresh. */
 object Snapshot {
     fun launch(c: Context) {
         val app = c.applicationContext
         Tracker.appScope.launch { update(app) }
     }
-
-    suspend fun update(c: Context) {
-        val dao = ArcDb.get(c).dao()
-        val pd = PlanData(dao.allWorkouts(), dao.allNotes().associate { it.day to it.note }, dao.allOverrides().associate { it.day to it.items })
-        val info = pd.info(LocalDate.now())
-        val label = if (info.planned.isEmpty()) tr("Hari istirahat", "Rest day")
-        else (if (info.status == DayStatus.DONE) tr("Selesai: ", "Done: ") else "") + planText(info.planned)
-        c.getSharedPreferences("widget", Context.MODE_PRIVATE).edit()
-            .putInt("streak", pd.streak()).putString("today", label).putInt("steps", StepTracker.today.value).apply()
-        WorkoutWidget.refresh(c)
-    }
+    suspend fun update(c: Context) { Widgets.refreshAll(c) }
 }

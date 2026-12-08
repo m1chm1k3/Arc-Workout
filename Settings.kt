@@ -33,7 +33,7 @@ fun SettingsScreen() {
     var h by remember { mutableIntStateOf(Prefs.reminderHour) }
     var m by remember { mutableIntStateOf(Prefs.reminderMin) }
     var showTime by remember { mutableStateOf(false) }
-    var goal by remember { mutableStateOf(Prefs.stepGoal.toString()) }
+    var weight by remember { mutableStateOf(fmtKg(Prefs.weightKg.toDouble())) }
     var rest by remember { mutableStateOf(Prefs.restSec.toString()) }
     var bells by remember { mutableStateOf(Prefs.dumbbells) }
     var pw by remember { mutableStateOf("") }
@@ -115,9 +115,9 @@ fun SettingsScreen() {
                 ArcCard {
                     Text(tr("Latihan", "Training"), fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(goal, { goal = it.filter(Char::isDigit); goal.toIntOrNull()?.let { v -> if (v > 0) Prefs.stepGoal = v } },
-                        label = { Text(tr("Target langkah harian", "Daily step goal")) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(weight, { weight = it.filter { c -> c.isDigit() || c == '.' }; weight.toFloatOrNull()?.let { v -> if (v in 20f..250f) Prefs.weightKg = v } },
+                        label = { Text(tr("Berat badan (kg), untuk estimasi kalori", "Body weight (kg), for calorie estimates")) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(rest, { rest = it.filter(Char::isDigit); rest.toIntOrNull()?.let { v -> if (v > 0) Prefs.restSec = v } },
                         label = { Text(tr("Timer istirahat (detik)", "Rest timer (seconds)")) }, singleLine = true,
@@ -127,6 +127,7 @@ fun SettingsScreen() {
                         label = { Text(tr("Beban dumbbell kg (pisah koma)", "Dumbbell kg (comma separated)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             }
+            item { CalibrationCard() }
             item {
                 ArcCard {
                     Row(verticalAlignment = Alignment.CenterVertically) { ArcIcon(Ic.DOWNLOAD, tint = MaterialTheme.colorScheme.primary, size = 20.dp); Spacer(Modifier.width(8.dp)); Text("Backup", fontWeight = FontWeight.Bold) }

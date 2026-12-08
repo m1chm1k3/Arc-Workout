@@ -10,16 +10,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 
 class MainActivity : ComponentActivity() {
-    private val perm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        StepTracker.start(this)
-    }
+    private val perm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val ok = ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
-        if (ok) StepTracker.start(this)
-        else perm.launch(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION, Manifest.permission.POST_NOTIFICATIONS))
+        if (!ok) perm.launch(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION, Manifest.permission.POST_NOTIFICATIONS))
         setContent { ArcWorkoutApp() }
     }
 

@@ -25,12 +25,14 @@ fun ArcWorkoutApp() {
     var selDate by remember { mutableStateOf(LocalDate.now()) }
     val data = rememberPlanData()
     val tracking by Tracker.state.collectAsState()
+    val last by Tracker.lastSaved.collectAsState()
 
     LaunchedEffect(tracking.active) {
         if (tracking.active) { tab = 1; if (mode == null) mode = tracking.type }
     }
 
     ArcTheme {
+        last?.let { SummaryDialog(it) { Tracker.lastSaved.value = null } }
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = splash,

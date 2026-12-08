@@ -30,9 +30,6 @@ fun HomeScreen(data: PlanData, onStart: (String) -> Unit, onOpenDay: (LocalDate)
     val info = data.info(today)
     val streak = data.streak(today)
     val best = data.bestStreak(today)
-    val steps by StepTracker.today.collectAsState()
-    val shownSteps by animateIntAsState(steps, tween(800), label = "steps")
-    val goal = Prefs.stepGoal
     val weekStart = today.with(DayOfWeek.MONDAY)
     val week = data.workouts.filter { !dayOf(it.startTs).isBefore(weekStart) }
     val km = week.filter { it.type == "RUN" || it.type == "WALK" }.sumOf { it.distanceM }
@@ -141,21 +138,6 @@ fun HomeScreen(data: PlanData, onStart: (String) -> Unit, onOpenDay: (LocalDate)
                             }
                         }
                     }
-                }
-            }
-        }
-        item {
-            Box(Modifier.appear(5)) {
-                ArcCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Label(tr("Langkah hari ini", "Steps today"))
-                    }
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("$shownSteps", fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                        Text("  / $goal", fontSize = 15.sp, color = muted, modifier = Modifier.padding(bottom = 6.dp))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    ArcProgress(steps / goal.toFloat())
                 }
             }
         }

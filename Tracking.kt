@@ -36,6 +36,8 @@ data class TrackState(
 object Tracker {
     val state = MutableStateFlow(TrackState())
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Last finished session, shown in the summary dialog (with share button). */
+    val lastSaved = MutableStateFlow<Workout?>(null)
 }
 
 /** Daily step counter from the phone's step sensor. */
@@ -126,8 +128,11 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
             val app = applicationContext
             val dao = ArcDb.get(app).dao()
             Tracker.appScope.launch {
-                val id = dao.insertWorkout(Workout(type = s.type, startTs = s.startTs, durationSec = s.elapsedSec, distanceM = s.distanceM, steps = s.steps))
+                val w = Workout(type = s.type, startTs = s.startTs, durationSec = s.elapsedSec, distanceM = s.distanceM,
+                    steps = Prefs.estSteps(s.type, s.distanceM, s.steps))
+                val id = dao.insertWorkout(w)
                 dao.insertPoints(pts.mapIndexed { i, p -> RoutePoint(workoutId = id, lat = p.first, lon = p.second, ts = ts.getOrElse(i) { s.startTs }) })
+                Tracker.lastSaved.value = w.copy(id = id)
                 Snapshot.update(app)
             }
         }

@@ -80,6 +80,7 @@ fun HistoryContent(data: PlanData) {
 private fun WorkoutCard(w: Workout, dao: ArcDao) {
     var open by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     val date = remember(w.startTs, Prefs.lang) {
         dayOf(w.startTs).format(DateTimeFormatter.ofPattern("EEE, d MMM", appLocale())) + " • " +
             java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(w.startTs))
@@ -108,7 +109,7 @@ private fun WorkoutCard(w: Workout, dao: ArcDao) {
                 "ARM" -> {
                     val sets by produceState(emptyList<ArmSet>(), w.id) { value = dao.sets(w.id) }
                     sets.forEachIndexed { i, s ->
-                        Text("${i + 1}. ${s.exercise} — ${fmtKg(s.weightKg)} kg • ${fmtTime(s.durationSec.toLong())}" + if (s.reps > 0) " • ${s.reps} reps" else "",
+                        Text("${i + 1}. ${s.exercise} — ${if (s.weightKg > 0) fmtKg(s.weightKg) + " kg" else tr("tanpa beban", "bodyweight")} • ${fmtTime(s.durationSec.toLong())}" + if (s.reps > 0) " • ${s.reps} reps" else "",
                             modifier = Modifier.padding(vertical = 2.dp), fontSize = 14.sp)
                     }
                 }
@@ -126,9 +127,18 @@ private fun WorkoutCard(w: Workout, dao: ArcDao) {
                     } else Muted(tr("Tidak ada data rute.", "No route data."), 12)
                 }
             }
-            TextButton(onClick = {
-                scope.launch(Dispatchers.IO) { dao.delPoints(w.id); dao.delSets(w.id); dao.delWorkout(w.id) }
-            }) { Text(tr("Hapus", "Delete"), color = RED) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ArcButton(onClick = { scope.launch { ShareCard.share(ctx, w) } }, shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                    ArcIcon(Ic.SHARE, tint = androidx.compose.ui.graphics.Color.White, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Bagikan", "Share"), fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = {
+                    scope.launch(Dispatchers.IO) { dao.delPoints(w.id); dao.delSets(w.id); dao.delWorkout(w.id) }
+                }) { Text(tr("Hapus", "Delete"), color = RED) }
+            }
         }
     }
 }

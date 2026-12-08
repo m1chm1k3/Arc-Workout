@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,12 +24,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.DayOfWeek
@@ -37,6 +43,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 private data class Badge(val ic: Ic, val title: String, val desc: String, val value: Double, val target: Double)
@@ -72,30 +79,101 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
     }
 }
 
+/** Smooth orange line with a soft gradient fading downwards. */
 @Composable
-private fun BarChart(values: List<Float>, labels: List<String>, modifier: Modifier = Modifier) {
+private fun LineChart(values: List<Float>, labels: List<String>, modifier: Modifier = Modifier) {
     val prog = remember { Animatable(0f) }
-    LaunchedEffect(values) { prog.snapTo(0f); prog.animateTo(1f, tween(800, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(values) { prog.snapTo(0f); prog.animateTo(1f, tween(1100, easing = FastOutSlowInEasing)) }
     val color = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.outline
+    val grid = MaterialTheme.colorScheme.outline
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val maxV = max(values.maxOrNull() ?: 0f, 1f)
+    val maxV = max(values.maxOrNull() ?: 0f, 1f) * 1.15f
     Column(modifier) {
         Canvas(Modifier.weight(1f).fillMaxWidth()) {
             val n = values.size
-            val gap = 10.dp.toPx()
-            val bw = (size.width - gap * (n - 1)) / n
-            values.forEachIndexed { i, v ->
-                val x = i * (bw + gap)
-                drawRoundRect(track, Offset(x, 0f), Size(bw, size.height), CornerRadius(bw / 2.5f))
-                if (v > 0f) {
-                    val h = max(size.height * (v / maxV) * prog.value, 8.dp.toPx() * prog.value)
-                    drawRoundRect(color, Offset(x, size.height - h), Size(bw, h), CornerRadius(bw / 2.5f))
+            val w = size.width; val h = size.height
+            val padTop = 10.dp.toPx(); val padRight = 8.dp.toPx()
+            val chartH = h - padTop - 4.dp.toPx()
+            val dash = PathEffect.dashPathEffect(floatArrayOf(14f, 14f))
+            for (g in 0..2) {
+                val y = padTop + chartH * g / 2f
+                drawLine(grid, Offset(0f, y), Offset(w, y), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+            }
+            if (n >= 2) {
+                val stepX = (w - padRight) / (n - 1)
+                fun px(i: Int) = i * stepX
+                fun py(v: Float) = padTop + chartH * (1f - v / maxV)
+                val line = Path().apply {
+                    moveTo(px(0), py(values[0]))
+                    for (i in 1 until n) {
+                        val mx = (px(i - 1) + px(i)) / 2f
+                        cubicTo(mx, py(values[i - 1]), mx, py(values[i]), px(i), py(values[i]))
+                    }
+                }
+                val fill = Path().apply {
+                    addPath(line)
+                    lineTo(px(n - 1), h); lineTo(0f, h); close()
+                }
+                clipRect(left = 0f, top = 0f, right = w * prog.value, bottom = h) {
+                    drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = .38f), color.copy(alpha = 0f)), startY = padTop, endY = h))
+                    drawPath(line, color, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                if (prog.value > .98f) {
+                    val ex = px(n - 1); val ey = py(values.last())
+                    drawCircle(color.copy(alpha = .25f), 12.dp.toPx(), Offset(ex, ey))
+                    drawCircle(color, 6.dp.toPx(), Offset(ex, ey))
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            labels.forEach { Text(it, fontSize = 11.sp, color = muted, modifier = Modifier.weight(1f), textAlign = TextAlign.Center) }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            labels.forEach { Text(it, fontSize = 11.sp, color = muted) }
+        }
+    }
+}
+
+@Composable
+private fun DonutChart(parts: List<Pair<Float, Color>>, top: String, bottom: String, modifier: Modifier = Modifier) {
+    val prog = remember { Animatable(0f) }
+    LaunchedEffect(parts) { prog.snapTo(0f); prog.animateTo(1f, tween(1000, easing = FastOutSlowInEasing)) }
+    val track = MaterialTheme.colorScheme.outline
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = 20.dp.toPx()
+            val d = min(size.width, size.height) - sw
+            val tl = Offset((size.width - d) / 2f, (size.height - d) / 2f)
+            drawArc(track, 0f, 360f, false, tl, Size(d, d), style = Stroke(sw))
+            val total = parts.sumOf { it.first.toDouble() }.toFloat()
+            if (total > 0f) {
+                val gap = if (parts.count { it.first > 0f } > 1) 4f else 0f
+                var start = -90f
+                parts.forEach { (v, col) ->
+                    if (v > 0f) {
+                        val sweep = v / total * 360f * prog.value
+                        drawArc(col, start, max(sweep - gap, 0.5f), false, tl, Size(d, d), style = Stroke(sw, cap = StrokeCap.Butt))
+                        start += sweep
+                    }
+                }
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(top, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Muted(bottom, 12)
+        }
+    }
+}
+
+@Composable
+private fun RecordRow(ic: Ic, title: String, sub: String, kcal: Double) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconBadge(ic, 44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Muted(sub, 12)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(String.format(Locale.US, "%.0f", kcal), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Muted("kkal", 11)
         }
     }
 }
@@ -103,15 +181,36 @@ private fun BarChart(values: List<Float>, labels: List<String>, modifier: Modifi
 @Composable
 private fun Dashboard(data: PlanData) {
     val today = LocalDate.now()
+    val kgBody = Prefs.weightKg.toDouble()
     val w = data.workouts
-    val moves = w.filter { it.type == "RUN" || it.type == "WALK" }
+    val runs = w.filter { it.type == "RUN" }
+    val walks = w.filter { it.type == "WALK" }
+    val arms = w.filter { it.type == "ARM" }
+    val skips = w.filter { it.type == "SKIP" }
+    val moves = runs + walks
     val totalKm = moves.sumOf { it.distanceM } / 1000.0
     val totalMin = w.sumOf { it.durationSec } / 60
-    val sets = w.filter { it.type == "ARM" }.sumOf { it.count }
-    val jumps = w.filter { it.type == "SKIP" }.sumOf { it.count }
+    val setCount = arms.sumOf { it.count }
+    val jumps = skips.sumOf { it.count }
     val streak = data.streak(today)
     val best = data.bestStreak(today)
     val longestKm = (moves.maxOfOrNull { it.distanceM } ?: 0.0) / 1000.0
+
+    val kcalRun = runs.sumOf { Calc.kcal(it, kgBody) }
+    val kcalWalk = walks.sumOf { Calc.kcal(it, kgBody) }
+    val kcalArm = arms.sumOf { Calc.kcal(it, kgBody) }
+    val kcalSkip = skips.sumOf { Calc.kcal(it, kgBody) }
+    val kcalTotal = kcalRun + kcalWalk + kcalArm + kcalSkip
+    val reps = data.sets.sumOf { it.reps }
+    val volume = data.sets.sumOf { Calc.volume(it, kgBody) }
+    val effective = data.sets.count { it.reps >= 8 }
+    val tiers = listOf(50, 200, 500, 1000)
+    val tierNames = listOf("Starter", "Building", "Strong", "Elite", "Max")
+    val tier = tiers.count { effective >= it }
+    val tierFrom = if (tier == 0) 0 else tiers[tier - 1]
+    val tierTo = if (tier < tiers.size) tiers[tier] else tiers.last()
+    val tierProg = if (tier >= tiers.size) 1f else (effective - tierFrom).toFloat() / (tierTo - tierFrom)
+
     val xp = w.sumOf { x ->
         when (x.type) {
             "RUN", "WALK" -> (10 + x.distanceM / 1000.0 * 8).toInt()
@@ -136,6 +235,12 @@ private fun Dashboard(data: PlanData) {
     }
     val weekLabels = weeks.map { "${it.dayOfMonth}" }
 
+    val cRun = MaterialTheme.colorScheme.primary
+    val parts = listOf(
+        runs.size.toFloat() to cRun, walks.size.toFloat() to Color(0xFFFFA45C),
+        arms.size.toFloat() to Color(0xFFB84A00), skips.size.toFloat() to Color(0xFF8E8E98)
+    )
+
     val badges = listOf(
         Badge(Ic.STAR, tr("Langkah pertama", "First step"), tr("Selesaikan 1 sesi", "Complete 1 session"), w.size.toDouble(), 1.0),
         Badge(Ic.STAR, tr("Konsisten", "Consistent"), tr("10 sesi", "10 sessions"), w.size.toDouble(), 10.0),
@@ -146,8 +251,8 @@ private fun Dashboard(data: PlanData) {
         Badge(Ic.ROUTE, tr("Penjelajah", "Explorer"), tr("Total 25 km", "25 km total"), totalKm, 25.0),
         Badge(Ic.ROUTE, tr("Jarak jauh", "Long haul"), tr("Total 100 km", "100 km total"), totalKm, 100.0),
         Badge(Ic.STEPS, tr("Lima kilo", "The 5K"), tr("5 km dalam satu sesi", "5 km in one session"), longestKm, 5.0),
-        Badge(Ic.DUMBBELL, tr("Pemanasan lengan", "Arm warm-up"), tr("50 set arm day", "50 arm sets"), sets.toDouble(), 50.0),
-        Badge(Ic.DUMBBELL, tr("Lengan baja", "Iron arms"), tr("200 set arm day", "200 arm sets"), sets.toDouble(), 200.0),
+        Badge(Ic.DUMBBELL, tr("Pemanasan lengan", "Arm warm-up"), tr("50 set arm day", "50 arm sets"), setCount.toDouble(), 50.0),
+        Badge(Ic.DUMBBELL, tr("Lengan baja", "Iron arms"), tr("200 set arm day", "200 arm sets"), setCount.toDouble(), 200.0),
         Badge(Ic.ROPE, tr("Lompat tali", "Jump master"), tr("1.000 lompatan", "1,000 jumps"), jumps.toDouble(), 1000.0)
     )
     val unlocked = badges.count { it.value >= it.target }
@@ -172,7 +277,7 @@ private fun Dashboard(data: PlanData) {
         }
         item {
             Row(Modifier.appear(1), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile(Modifier.weight(1f), tr("Streak", "Streak"), "$streak", tr("hari", "days"))
+                StatTile(Modifier.weight(1f), "Streak", "$streak", tr("hari", "days"))
                 StatTile(Modifier.weight(1f), tr("Streak terbaik", "Best streak"), "$best", tr("hari", "days"))
             }
         }
@@ -183,26 +288,90 @@ private fun Dashboard(data: PlanData) {
             }
         }
         item {
-            Row(Modifier.appear(3), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile(Modifier.weight(1f), tr("Set arm day", "Arm sets"), "$sets")
-                StatTile(Modifier.weight(1f), tr("Lompatan", "Jumps"), "$jumps")
+            Box(Modifier.appear(3)) {
+                ArcCard {
+                    Label(tr("Aktif 7 hari terakhir (menit)", "Active last 7 days (min)"))
+                    Spacer(Modifier.height(12.dp))
+                    LineChart(minsByDay, dayLabels, Modifier.fillMaxWidth().height(160.dp))
+                }
             }
         }
         item {
             Box(Modifier.appear(4)) {
                 ArcCard {
-                    Label(tr("Aktif 7 hari terakhir (menit)", "Active last 7 days (min)"))
+                    Label(tr("Jarak per minggu (km)", "Distance per week (km)"))
                     Spacer(Modifier.height(12.dp))
-                    BarChart(minsByDay, dayLabels, Modifier.fillMaxWidth().height(150.dp))
+                    LineChart(kmByWeek, weekLabels, Modifier.fillMaxWidth().height(160.dp))
                 }
             }
         }
         item {
             Box(Modifier.appear(5)) {
                 ArcCard {
-                    Label(tr("Jarak per minggu (km)", "Distance per week (km)"))
+                    Label(tr("Komposisi latihan", "Training mix"))
                     Spacer(Modifier.height(12.dp))
-                    BarChart(kmByWeek, weekLabels, Modifier.fillMaxWidth().height(150.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DonutChart(parts, "${w.size}", tr("sesi", "sessions"), Modifier.size(160.dp))
+                        Spacer(Modifier.width(20.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            listOf("RUN", "WALK", "ARM", "SKIP").forEachIndexed { i, t ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(10.dp).clip(CircleShape).background(parts[i].second))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("${typeLabel(t)}  ", fontSize = 14.sp)
+                                    Text("${parts[i].first.toInt()}", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Box(Modifier.appear(6)) {
+                ArcCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(Ic.FLAME, 56.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column {
+                            Label(tr("Total kalori terbakar", "Total calories burned"))
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(String.format(Locale.US, "%.0f", kcalTotal), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                Text(" kkal", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    RecordRow(Ic.ROUTE, tr("Lari", "Run"), "${runs.size}x  •  ${String.format(Locale.US, "%.1f", runs.sumOf { it.distanceM } / 1000.0)} km", kcalRun)
+                    RecordRow(Ic.STEPS, tr("Jalan", "Walk"), "${walks.size}x  •  ${String.format(Locale.US, "%.1f", walks.sumOf { it.distanceM } / 1000.0)} km", kcalWalk)
+                    RecordRow(Ic.DUMBBELL, "Arm day", "${arms.size}x  •  $setCount set  •  $reps reps", kcalArm)
+                    RecordRow(Ic.ROPE, "Skipping", "${skips.size}x  •  $jumps ${tr("lompatan", "jumps")}", kcalSkip)
+                    Muted(tr("Estimasi berdasarkan berat badan ${String.format(Locale.US, "%.0f", kgBody)} kg (atur di Pengaturan).", "Estimate based on ${String.format(Locale.US, "%.0f", kgBody)} kg body weight (set in Settings)."), 11, Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        item {
+            Box(Modifier.appear(7)) {
+                ArcCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(Ic.DUMBBELL, 56.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Label(tr("Potensi otot lengan", "Arm muscle potential"))
+                            Text(tierNames[tier], fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Muted("$effective ${tr("set efektif", "effective sets")}", 12)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    ArcProgress(tierProg)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) { Muted(tr("Volume angkat", "Lifted volume"), 12); Text("${String.format(Locale.US, "%.0f", volume)} kg", fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+                        Column(Modifier.weight(1f)) { Muted("Total reps", 12); Text("$reps", fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+                        Column(Modifier.weight(1f)) { Muted("Total set", 12); Text("$setCount", fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+                    }
+                    Muted(tr("Set efektif = set dengan minimal 8 reps. Push up dihitung sekitar 64% berat badan per rep. Ini perkiraan stimulus, bukan hasil ukur otot.",
+                        "Effective set = a set of 8+ reps. A push-up counts as ~64% of body weight per rep. This is an estimate of stimulus, not a muscle measurement."), 11, Modifier.padding(top = 8.dp))
                 }
             }
         }

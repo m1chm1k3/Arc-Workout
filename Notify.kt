@@ -68,24 +68,3 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) { Reminder.schedule(c.applicationContext) }
 }
 
-class WorkoutWidget : AppWidgetProvider() {
-    override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) {
-        ids.forEach { m.updateAppWidget(it, build(c)) }
-    }
-    companion object {
-        fun build(c: Context): RemoteViews {
-            val sp = c.getSharedPreferences("widget", Context.MODE_PRIVATE)
-            val v = RemoteViews(c.packageName, R.layout.widget)
-            v.setTextViewText(R.id.w_streak, "${sp.getInt("streak", 0)} ${tr("hari streak", "day streak")}")
-            v.setTextViewText(R.id.w_today, sp.getString("today", "Arc Fit") ?: "")
-            v.setTextViewText(R.id.w_steps, "${sp.getInt("steps", 0)} ${tr("langkah", "steps")}")
-            val pi = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-            v.setOnClickPendingIntent(R.id.w_root, pi)
-            return v
-        }
-        fun refresh(c: Context) {
-            val m = AppWidgetManager.getInstance(c)
-            m.getAppWidgetIds(ComponentName(c, WorkoutWidget::class.java)).forEach { m.updateAppWidget(it, build(c)) }
-        }
-    }
-}

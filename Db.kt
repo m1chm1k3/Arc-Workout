@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT * FROM DayOverride") suspend fun allOverrides(): List<DayOverride>
     @Query("SELECT * FROM RoutePoint") suspend fun allPoints(): List<RoutePoint>
     @Query("SELECT * FROM ArmSet") suspend fun allSets(): List<ArmSet>
+    @Query("SELECT * FROM ArmSet") fun setsFlow(): Flow<List<ArmSet>>
     @Query("SELECT * FROM StepDay") suspend fun allStepDays(): List<StepDay>
     @Query("SELECT * FROM RoutePoint WHERE workoutId=:id ORDER BY ts") suspend fun points(id: Long): List<RoutePoint>
     @Query("SELECT * FROM ArmSet WHERE workoutId=:id ORDER BY id") suspend fun sets(id: Long): List<ArmSet>

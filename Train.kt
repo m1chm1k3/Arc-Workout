@@ -104,7 +104,7 @@ private fun LiveScreen(initial: String, onBack: () -> Unit) {
     val st by Tracker.state.collectAsState()
     var type by remember { mutableStateOf(initial) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r[Manifest.permission.ACCESS_FINE_LOCATION] == true) { StepTracker.start(ctx); TrackingService.start(ctx, type) }
+        if (r[Manifest.permission.ACCESS_FINE_LOCATION] == true) { TrackingService.start(ctx, type) }
     }
     val hasLoc = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     val accent = MaterialTheme.colorScheme.primary
@@ -125,10 +125,11 @@ private fun LiveScreen(initial: String, onBack: () -> Unit) {
                 StatTile(Modifier.weight(1f), "Pace", fmtPace(st.distanceM, st.elapsedSec), "/km")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile(Modifier.weight(1f), tr("Langkah", "Steps"), "${st.steps}")
+                StatTile(Modifier.weight(1f), tr("Langkah", "Steps"), "${Prefs.estSteps(shownType, st.distanceM, st.steps)}")
                 StatTile(Modifier.weight(1f), tr("Kecepatan", "Speed"), String.format(Locale.US, "%.1f", st.speedMs * 3.6f), "km/h")
             }
             RouteCanvas(st.points, accent, Modifier.fillMaxWidth().height(200.dp))
+            if (!st.active && Prefs.stepsPer10m(shownType) <= 0f) Muted(tr("Tip: kalibrasi langkah di Pengaturan supaya jumlah langkah akurat.", "Tip: calibrate your steps in Settings for accurate step counts."), 12)
             if (!hasLoc && !st.active) Muted(tr("Izinkan akses lokasi dan nyalakan GPS untuk merekam rute.", "Allow location access and turn GPS on to record the route."), 12)
             ArcButton(
                 onClick = {
@@ -187,12 +188,16 @@ private fun ArmScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val dao = remember { ArcDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
-    val exercises = remember {
+    val dumbEx = remember {
         mutableStateListOf("Bicep Curl", "Hammer Curl", "Concentration Curl", "Reverse Curl", "Overhead Triceps Extension",
             "Triceps Kickback", "Shoulder Press", "Lateral Raise", "Front Raise", "Wrist Curl")
     }
+    val bodyEx = remember {
+        mutableStateListOf("Push Up", "Diamond Push Up", "Wide Push Up", "Pike Push Up", "Decline Push Up", "Archer Push Up", "Bench Dip", "Plank Shoulder Tap")
+    }
     val weights = remember { Prefs.dumbbellList() }
-    var ex by remember { mutableStateOf(exercises[0]) }
+    var useWeights by remember { mutableStateOf(true) }
+    var ex by remember { mutableStateOf(dumbEx[0]) }
     var kg by remember { mutableDoubleStateOf(weights.first()) }
     var reps by remember { mutableStateOf("") }
     var custom by remember { mutableStateOf("") }
@@ -204,6 +209,8 @@ private fun ArmScreen(onBack: () -> Unit) {
     var restEnd by remember { mutableLongStateOf(0L) }
     var rest by remember { mutableIntStateOf(0) }
     var saved by remember { mutableStateOf(false) }
+    val list = if (useWeights) dumbEx else bodyEx
+    val loadText = { v: Double -> if (v > 0) "${fmtKg(v)} kg" else tr("Tanpa beban", "Bodyweight") }
 
     LaunchedEffect(running) { while (running) { setSec = ((System.currentTimeMillis() - setStart) / 1000).toInt(); delay(250) } }
     LaunchedEffect(restEnd) {
@@ -219,21 +226,30 @@ private fun ArmScreen(onBack: () -> Unit) {
                 Muted(if (rest > 0) tr("ISTIRAHAT", "REST") else tr("TIMER SET", "SET TIMER"), 11)
                 Text(fmtTime(if (rest > 0) rest.toLong() else setSec.toLong()), fontSize = 56.sp, fontWeight = FontWeight.Bold,
                     color = if (rest > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                Muted("${ex} • ${fmtKg(kg)} kg • ${tr("set ke", "set")} ${sets.size + 1}")
+                Muted("$ex  •  ${loadText(if (useWeights) kg else 0.0)}  •  ${tr("set ke", "set")} ${sets.size + 1}")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = useWeights, onClick = { if (!useWeights) { useWeights = true; ex = dumbEx[0]; kg = weights.first() } },
+                    label = { Text("Dumbbell") })
+                FilterChip(selected = !useWeights, onClick = { if (useWeights) { useWeights = false; ex = bodyEx[0] } },
+                    label = { Text(tr("Tanpa dumbbell", "No dumbbell")) })
             }
             Muted(tr("Latihan", "Exercise"), 12)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(exercises.toList()) { e -> FilterChip(selected = ex == e, onClick = { ex = e }, label = { Text(e) }) }
+                items(list.toList()) { e -> FilterChip(selected = ex == e, onClick = { ex = e }, label = { Text(e) }) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(custom, { custom = it }, singleLine = true, label = { Text(tr("Latihan lain", "Other exercise")) }, modifier = Modifier.weight(1f))
-                ArcButton(onClick = { if (custom.isNotBlank()) { exercises.add(custom.trim()); ex = custom.trim(); custom = "" } }, shape = RoundedCornerShape(12.dp)) { Text("+") }
+                ArcButton(onClick = { if (custom.isNotBlank()) { list.add(custom.trim()); ex = custom.trim(); custom = "" } }, shape = RoundedCornerShape(12.dp)) { Text("+") }
             }
-            Muted(tr("Beban dumbbell (kg)", "Dumbbell weight (kg)"), 12)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(weights) { w -> FilterChip(selected = kg == w, onClick = { kg = w }, label = { Text(fmtKg(w)) }) }
+            if (useWeights) {
+                Muted(tr("Beban dumbbell (kg)", "Dumbbell weight (kg)"), 12)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(weights) { w -> FilterChip(selected = kg == w, onClick = { kg = w }, label = { Text(fmtKg(w)) }) }
+                }
             }
-            OutlinedTextField(reps, { reps = it.filter(Char::isDigit) }, singleLine = true, label = { Text(tr("Reps (opsional)", "Reps (optional)")) },
+            OutlinedTextField(reps, { reps = it.filter(Char::isDigit) }, singleLine = true,
+                label = { Text(if (useWeights) tr("Reps (opsional)", "Reps (optional)") else tr("Jumlah reps", "Reps")) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
             ArcButton(
                 onClick = {
@@ -242,7 +258,7 @@ private fun ArmScreen(onBack: () -> Unit) {
                         if (sessionStart == 0L) sessionStart = now
                         saved = false; setStart = now; setSec = 0; running = true; restEnd = 0L
                     } else {
-                        sets.add(SetRow(ex, kg, reps.toIntOrNull() ?: 0, setSec))
+                        sets.add(SetRow(ex, if (useWeights) kg else 0.0, reps.toIntOrNull() ?: 0, setSec))
                         running = false; reps = ""
                         restEnd = System.currentTimeMillis() + Prefs.restSec * 1000L
                     }
@@ -254,12 +270,8 @@ private fun ArmScreen(onBack: () -> Unit) {
 
             sets.reversed().forEachIndexed { i, s ->
                 ArcCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${tr("Set", "Set")} ${sets.size - i} • ${s.exercise}", fontWeight = FontWeight.SemiBold)
-                            Muted("${fmtKg(s.kg)} kg • ${fmtTime(s.sec.toLong())}" + if (s.reps > 0) " • ${s.reps} reps" else "")
-                        }
-                    }
+                    Text("Set ${sets.size - i}  •  ${s.exercise}", fontWeight = FontWeight.SemiBold)
+                    Muted("${loadText(s.kg)}  •  ${fmtTime(s.sec.toLong())}" + if (s.reps > 0) "  •  ${s.reps} reps" else "")
                 }
             }
             if (saved) Text(tr("Sesi tersimpan", "Session saved"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -269,8 +281,10 @@ private fun ArmScreen(onBack: () -> Unit) {
                     val dur = (System.currentTimeMillis() - start) / 1000
                     sets.clear(); sessionStart = 0L; restEnd = 0L; saved = true
                     scope.launch(Dispatchers.IO) {
-                        val id = dao.insertWorkout(Workout(type = "ARM", startTs = start, durationSec = dur, count = snap.size))
+                        val wk = Workout(type = "ARM", startTs = start, durationSec = dur, count = snap.size)
+                        val id = dao.insertWorkout(wk)
                         dao.insertSets(snap.map { ArmSet(workoutId = id, exercise = it.exercise, weightKg = it.kg, reps = it.reps, durationSec = it.sec) })
+                        Tracker.lastSaved.value = wk.copy(id = id)
                         Snapshot.update(ctx.applicationContext)
                     }
                 },
@@ -310,7 +324,9 @@ private fun SkipScreen(onBack: () -> Unit) {
                     val dur = elapsed; val s = startMs; val n = jumps.toIntOrNull() ?: 0
                     stopped = false; elapsed = 0; jumps = ""; saved = true
                     scope.launch(Dispatchers.IO) {
-                        dao.insertWorkout(Workout(type = "SKIP", startTs = s, durationSec = dur, count = n))
+                        val wk = Workout(type = "SKIP", startTs = s, durationSec = dur, count = n)
+                        val id = dao.insertWorkout(wk)
+                        Tracker.lastSaved.value = wk.copy(id = id)
                         Snapshot.update(ctx.applicationContext)
                     }
                 }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) { Text(tr("Simpan", "Save"), fontWeight = FontWeight.Bold) }
