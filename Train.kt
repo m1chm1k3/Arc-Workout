@@ -1,6 +1,15 @@
 package com.michael.arcworkout
 
 import android.Manifest
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.CircleShape
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.VibrationEffect
@@ -48,30 +57,37 @@ import kotlin.math.min
 @Composable
 fun TrainScreen(data: PlanData, mode: String?, setMode: (String?) -> Unit) {
     BackHandler(mode != null) { setMode(null) }
-    when (mode) {
-        "RUN", "WALK" -> LiveScreen(mode ?: "RUN") { setMode(null) }
-        "ARM" -> ArmScreen { setMode(null) }
-        "SKIP" -> SkipScreen { setMode(null) }
-        else -> {
-            val info = data.info(LocalDate.now())
-            Column {
-                ScreenTitle(tr("Latihan", "Train"))
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ALL_TYPES.forEach { t ->
-                        ArcCard(onClick = { setMode(t) }) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(typeEmoji(t), fontSize = 34.sp)
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(typeLabel(t), fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                    Muted(when (t) {
-                                        "RUN" -> tr("GPS, jarak, pace, langkah, rute", "GPS, distance, pace, steps, route")
-                                        "WALK" -> tr("GPS, jarak, langkah, rute", "GPS, distance, steps, route")
-                                        "ARM" -> tr("Dumbbell: timer per set & istirahat", "Dumbbells: set timer & rest")
-                                        else -> tr("Timer + jumlah lompatan", "Timer + jump count")
-                                    })
+    AnimatedContent(
+        targetState = mode,
+        transitionSpec = {
+            if (targetState != null)
+                (fadeIn(tween(320)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 10 }) togetherWith fadeOut(tween(180))
+            else fadeIn(tween(320)) togetherWith (fadeOut(tween(200)) + slideOutVertically(tween(300)) { it / 10 })
+        }, label = "train"
+    ) { m ->
+        when (m) {
+            "RUN", "WALK" -> LiveScreen(m ?: "RUN", { setMode(null) })
+            "ARM" -> ArmScreen { setMode(null) }
+            "SKIP" -> SkipScreen { setMode(null) }
+            else -> {
+                val info = data.info(LocalDate.now())
+                Column {
+                    ScreenTitle(tr("Latihan", "Train"), icon = Ic.BOLT)
+                    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ALL_TYPES.forEachIndexed { i, t ->
+                            Box(Modifier.appear(i)) {
+                                ArcCard(onClick = { setMode(t) }) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconBadge(typeIc(t), 52.dp)
+                                        Spacer(Modifier.width(14.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(typeLabel(t), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                            Muted(typeHint(t))
+                                        }
+                                        if (info.done.contains(t)) ArcIcon(Ic.CHECK, tint = MaterialTheme.colorScheme.primary, stroke = 2.4f)
+                                        else if (info.planned.contains(t)) Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                                    }
                                 }
-                                if (info.planned.contains(t)) Text(if (info.done.contains(t)) "✅" else "●", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp)
                             }
                         }
                     }
@@ -95,10 +111,10 @@ private fun LiveScreen(initial: String, onBack: () -> Unit) {
     val shownType = if (st.active) st.type else type
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("${typeEmoji(shownType)} ${typeLabel(shownType)}", onBack)
+        ScreenTitle(typeLabel(shownType), onBack, typeIc(shownType))
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!st.active) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("RUN", "WALK").forEach { k -> FilterChip(selected = type == k, onClick = { type = k }, label = { Text("${typeEmoji(k)} ${typeLabel(k)}") }) }
+                listOf("RUN", "WALK").forEach { k -> FilterChip(selected = type == k, onClick = { type = k }, label = { Row(verticalAlignment = Alignment.CenterVertically) { ArcIcon(typeIc(k), size = 18.dp); Spacer(Modifier.width(6.dp)); Text(typeLabel(k)) } }) }
             }
             ArcCard {
                 Muted(tr("DURASI", "DURATION"), 11)
@@ -114,7 +130,7 @@ private fun LiveScreen(initial: String, onBack: () -> Unit) {
             }
             RouteCanvas(st.points, accent, Modifier.fillMaxWidth().height(200.dp))
             if (!hasLoc && !st.active) Muted(tr("Izinkan akses lokasi dan nyalakan GPS untuk merekam rute.", "Allow location access and turn GPS on to record the route."), 12)
-            Button(
+            ArcButton(
                 onClick = {
                     if (st.active) TrackingService.stop(ctx)
                     else if (hasLoc) TrackingService.start(ctx, type)
@@ -197,7 +213,7 @@ private fun ArmScreen(onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("💪 Arm day", onBack)
+        ScreenTitle("Arm day", onBack, Ic.DUMBBELL)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ArcCard {
                 Muted(if (rest > 0) tr("ISTIRAHAT", "REST") else tr("TIMER SET", "SET TIMER"), 11)
@@ -211,7 +227,7 @@ private fun ArmScreen(onBack: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(custom, { custom = it }, singleLine = true, label = { Text(tr("Latihan lain", "Other exercise")) }, modifier = Modifier.weight(1f))
-                Button(onClick = { if (custom.isNotBlank()) { exercises.add(custom.trim()); ex = custom.trim(); custom = "" } }, shape = RoundedCornerShape(12.dp)) { Text("+") }
+                ArcButton(onClick = { if (custom.isNotBlank()) { exercises.add(custom.trim()); ex = custom.trim(); custom = "" } }, shape = RoundedCornerShape(12.dp)) { Text("+") }
             }
             Muted(tr("Beban dumbbell (kg)", "Dumbbell weight (kg)"), 12)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -219,7 +235,7 @@ private fun ArmScreen(onBack: () -> Unit) {
             }
             OutlinedTextField(reps, { reps = it.filter(Char::isDigit) }, singleLine = true, label = { Text(tr("Reps (opsional)", "Reps (optional)")) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-            Button(
+            ArcButton(
                 onClick = {
                     val now = System.currentTimeMillis()
                     if (!running) {
@@ -246,8 +262,8 @@ private fun ArmScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            if (saved) Text(tr("Sesi tersimpan ✅", "Session saved ✅"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            if (sets.isNotEmpty() && !running) Button(
+            if (saved) Text(tr("Sesi tersimpan", "Session saved"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            if (sets.isNotEmpty() && !running) ArcButton(
                 onClick = {
                     val snap = sets.toList(); val start = sessionStart
                     val dur = (System.currentTimeMillis() - start) / 1000
@@ -281,7 +297,7 @@ private fun SkipScreen(onBack: () -> Unit) {
     LaunchedEffect(running) { while (running) { elapsed = (System.currentTimeMillis() - startMs) / 1000; delay(250) } }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("🪢 Skipping", onBack)
+        ScreenTitle("Skipping", onBack, Ic.ROPE)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ArcCard {
                 Muted(tr("DURASI", "DURATION"), 11)
@@ -290,7 +306,7 @@ private fun SkipScreen(onBack: () -> Unit) {
             if (stopped) {
                 OutlinedTextField(jumps, { jumps = it.filter(Char::isDigit) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     label = { Text(tr("Jumlah lompatan", "Jump count")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                Button(onClick = {
+                ArcButton(onClick = {
                     val dur = elapsed; val s = startMs; val n = jumps.toIntOrNull() ?: 0
                     stopped = false; elapsed = 0; jumps = ""; saved = true
                     scope.launch(Dispatchers.IO) {
@@ -298,7 +314,7 @@ private fun SkipScreen(onBack: () -> Unit) {
                         Snapshot.update(ctx.applicationContext)
                     }
                 }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) { Text(tr("Simpan", "Save"), fontWeight = FontWeight.Bold) }
-            } else Button(
+            } else ArcButton(
                 onClick = {
                     if (!running) { startMs = System.currentTimeMillis(); elapsed = 0; saved = false; running = true }
                     else { running = false; stopped = true }
@@ -306,7 +322,7 @@ private fun SkipScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(18.dp),
                 colors = if (running) ButtonDefaults.buttonColors(containerColor = RED) else ButtonDefaults.buttonColors()
             ) { Text(if (running) tr("SELESAI", "FINISH") else tr("MULAI", "START"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-            if (saved) Text(tr("Tersimpan ✅", "Saved ✅"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            if (saved) Text(tr("Tersimpan", "Saved"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
     }
 }

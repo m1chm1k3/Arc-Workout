@@ -42,13 +42,13 @@ fun SettingsScreen() {
 
     val exp = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) scope.launch {
-            status = Backup.export(ctx, uri, pw).fold({ tr("Backup tersimpan ✅", "Backup saved ✅") }, { tr("Gagal: ", "Failed: ") + (it.message ?: "") })
+            status = Backup.export(ctx, uri, pw).fold({ tr("Backup tersimpan", "Backup saved") }, { tr("Gagal: ", "Failed: ") + (it.message ?: "") })
         }
     }
     val imp = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             status = Backup.import(ctx, uri, pw).fold({
-                Reminder.schedule(ctx); Snapshot.launch(ctx); tr("Data dipulihkan ✅", "Data restored ✅")
+                Reminder.schedule(ctx); Snapshot.launch(ctx); tr("Data dipulihkan", "Data restored")
             }, { tr("Gagal (cek kata sandi/file): ", "Failed (check password/file): ") + (it.message ?: "") })
         }
     }
@@ -64,7 +64,7 @@ fun SettingsScreen() {
     }
 
     Column {
-        ScreenTitle(tr("Pengaturan", "Settings"))
+        ScreenTitle(tr("Pengaturan", "Settings"), icon = Ic.SLIDERS)
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 ArcCard {
@@ -75,8 +75,8 @@ fun SettingsScreen() {
                         FilterChip(Prefs.lang == "en", { Prefs.changeLang("en") }, label = { Text("English") })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(Prefs.dark, { Prefs.changeDark(true) }, label = { Text("⚫ ${tr("Hitam", "Black")}") })
-                        FilterChip(!Prefs.dark, { Prefs.changeDark(false) }, label = { Text("⚪ ${tr("Putih", "White")}") })
+                        FilterChip(Prefs.dark, { Prefs.changeDark(true) }, label = { Text(tr("Hitam", "Black")) })
+                        FilterChip(!Prefs.dark, { Prefs.changeDark(false) }, label = { Text(tr("Putih", "White")) })
                     }
                 }
             }
@@ -88,7 +88,7 @@ fun SettingsScreen() {
                         Switch(remOn, { remOn = it; Prefs.reminderOn = it; Reminder.schedule(ctx) })
                     }
                     OutlinedButton(onClick = { showTime = true }, shape = RoundedCornerShape(12.dp)) {
-                        Text("🔔 ${String.format("%02d:%02d", h, m)}")
+                        Row(verticalAlignment = Alignment.CenterVertically) { ArcIcon(Ic.BELL, size = 18.dp); Spacer(Modifier.width(8.dp)); Text(String.format("%02d:%02d", h, m)) }
                     }
                 }
             }
@@ -105,7 +105,7 @@ fun SettingsScreen() {
                                 FilterChip(cur.contains(t), {
                                     val new = ALL_TYPES.filter { x -> if (x == t) !cur.contains(t) else cur.contains(x) }
                                     plan[d.value] = new; Prefs.setWeekly(d, new)
-                                }, label = { Text(typeEmoji(t)) }, modifier = Modifier.padding(end = 4.dp))
+                                }, label = { ArcIcon(typeIc(t), size = 20.dp) }, modifier = Modifier.padding(end = 4.dp))
                             }
                         }
                     }
@@ -129,7 +129,7 @@ fun SettingsScreen() {
             }
             item {
                 ArcCard {
-                    Text("☁️ Backup", fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) { ArcIcon(Ic.DOWNLOAD, tint = MaterialTheme.colorScheme.primary, size = 20.dp); Spacer(Modifier.width(8.dp)); Text("Backup", fontWeight = FontWeight.Bold) }
                     Muted(tr("Data tersimpan di HP. Untuk pindah HP: simpan file backup (pilih Google Drive di jendela penyimpanan), lalu pulihkan di HP baru dengan kata sandi yang sama.",
                         "Data is stored on this phone. To switch phones: save the backup file (pick Google Drive in the save dialog), then restore it on the new phone with the same password."), 12)
                     Spacer(Modifier.height(8.dp))
@@ -137,7 +137,7 @@ fun SettingsScreen() {
                         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { if (pw.length >= 4) exp.launch("arc-workout.arcbak") else status = tr("Kata sandi minimal 4 karakter", "Password needs 4+ characters") },
+                        ArcButton(onClick = { if (pw.length >= 4) exp.launch("arc-workout.arcbak") else status = tr("Kata sandi minimal 4 karakter", "Password needs 4+ characters") },
                             shape = RoundedCornerShape(12.dp)) { Text(tr("Simpan", "Save")) }
                         OutlinedButton(onClick = { if (pw.length >= 4) imp.launch(arrayOf("*/*")) else status = tr("Isi kata sandi dulu", "Enter the password first") },
                             shape = RoundedCornerShape(12.dp)) { Text(tr("Pulihkan", "Restore")) }
@@ -147,7 +147,7 @@ fun SettingsScreen() {
             }
             item {
                 ArcCard {
-                    Text("📱 Xiaomi / Redmi", fontWeight = FontWeight.Bold)
+                    Text("Xiaomi / Redmi", fontWeight = FontWeight.Bold)
                     Muted(tr("Agar pengingat dan tracking tidak dimatikan sistem: aktifkan Autostart, set Penghemat baterai ke \"Tanpa pembatasan\", dan kunci app di Recent apps.",
                         "So reminders and tracking are not killed: enable Autostart, set Battery saver to \"No restrictions\", and lock the app in Recent apps."), 12)
                     Spacer(Modifier.height(8.dp))

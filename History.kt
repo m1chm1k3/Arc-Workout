@@ -44,7 +44,7 @@ fun splits(pts: List<RoutePoint>): List<Long> {
 }
 
 @Composable
-fun HistoryScreen(data: PlanData) {
+fun HistoryContent(data: PlanData) {
     val ctx = LocalContext.current
     val dao = remember { ArcDb.get(ctx).dao() }
     val list = data.workouts
@@ -54,17 +54,16 @@ fun HistoryScreen(data: PlanData) {
     val mostSteps = moves.maxByOrNull { it.steps }
 
     Column {
-        ScreenTitle(tr("Riwayat", "History"))
         if (list.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Muted(tr("Belum ada aktivitas. Mulai sesi pertamamu! 💪", "No activity yet. Start your first session! 💪"), 14)
+                Muted(tr("Belum ada aktivitas. Mulai sesi pertamamu!", "No activity yet. Start your first session!"), 14)
             }
             return@Column
         }
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 ArcCard {
-                    Text("🏆 ${tr("Rekor pribadi", "Personal records")}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) { ArcIcon(Ic.TROPHY, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp)); Text(tr("Rekor pribadi", "Personal records"), fontWeight = FontWeight.Bold, fontSize = 17.sp) }
                     Spacer(Modifier.height(6.dp))
                     Text("${tr("Jarak terjauh", "Longest")}: ${longest?.let { fmtKm(it.distanceM) + " km" } ?: "–"}")
                     Text("${tr("Pace terbaik", "Best pace")}: ${best?.let { fmtPace(it.distanceM, it.durationSec) + " /km" } ?: "–"}")
@@ -87,7 +86,7 @@ private fun WorkoutCard(w: Workout, dao: ArcDao) {
     }
     ArcCard(onClick = { open = !open }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(typeEmoji(w.type), fontSize = 28.sp); Spacer(Modifier.width(12.dp))
+            IconBadge(typeIc(w.type), 44.dp); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(typeLabel(w.type), fontWeight = FontWeight.Bold)
                 Muted(date, 12)
@@ -99,8 +98,8 @@ private fun WorkoutCard(w: Workout, dao: ArcDao) {
             }
         }
         val sub = when (w.type) {
-            "RUN", "WALK" -> "⏱ ${fmtTime(w.durationSec)}  •  ${fmtPace(w.distanceM, w.durationSec)} /km  •  ${w.steps} ${tr("langkah", "steps")}"
-            else -> "⏱ ${fmtTime(w.durationSec)}"
+            "RUN", "WALK" -> "${fmtTime(w.durationSec)}  •  ${fmtPace(w.distanceM, w.durationSec)} /km  •  ${w.steps} ${tr("langkah", "steps")}"
+            else -> "${fmtTime(w.durationSec)}"
         }
         Muted(sub, 12, Modifier.padding(top = 8.dp))
         if (open) {

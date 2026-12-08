@@ -94,7 +94,7 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
         nm.createNotificationChannel(NotificationChannel("track", "Tracking", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, "track")
-            .setContentTitle("Arc Workout")
+            .setContentTitle("Arc Fit")
             .setContentText(tr("Merekam rute dan langkah…", "Recording route and steps…"))
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true).setContentIntent(pi).build()

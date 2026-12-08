@@ -53,7 +53,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     val open = PendingIntent.getActivity(app, 1, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
                     val n = NotificationCompat.Builder(app, "reminder")
                         .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                        .setContentTitle("Arc Workout 🔥 ${pd.streak()}")
+                        .setContentTitle("Arc Fit • ${pd.streak()} ${tr("hari", "day")}")
                         .setContentText(Reminder.message(info.planned))
                         .setContentIntent(open).setAutoCancel(true).build()
                     try { NotificationManagerCompat.from(app).notify(200, n) } catch (_: SecurityException) {}
@@ -76,9 +76,9 @@ class WorkoutWidget : AppWidgetProvider() {
         fun build(c: Context): RemoteViews {
             val sp = c.getSharedPreferences("widget", Context.MODE_PRIVATE)
             val v = RemoteViews(c.packageName, R.layout.widget)
-            v.setTextViewText(R.id.w_streak, "🔥 ${sp.getInt("streak", 0)}")
-            v.setTextViewText(R.id.w_today, sp.getString("today", "Arc Workout") ?: "")
-            v.setTextViewText(R.id.w_steps, "👟 ${sp.getInt("steps", 0)}")
+            v.setTextViewText(R.id.w_streak, "${sp.getInt("streak", 0)} ${tr("hari streak", "day streak")}")
+            v.setTextViewText(R.id.w_today, sp.getString("today", "Arc Fit") ?: "")
+            v.setTextViewText(R.id.w_steps, "${sp.getInt("steps", 0)} ${tr("langkah", "steps")}")
             val pi = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             v.setOnClickPendingIntent(R.id.w_root, pi)
             return v

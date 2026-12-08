@@ -13,11 +13,16 @@ import java.time.ZoneId
 
 val ALL_TYPES = listOf("RUN", "WALK", "ARM", "SKIP")
 
-fun typeEmoji(t: String) = when (t) { "RUN" -> "🏃"; "WALK" -> "🚶"; "ARM" -> "💪"; else -> "🪢" }
 fun typeLabel(t: String) = when (t) {
     "RUN" -> tr("Lari", "Run"); "WALK" -> tr("Jalan", "Walk"); "ARM" -> "Arm day"; else -> "Skipping"
 }
 fun planText(items: List<String>) = items.joinToString(" + ") { typeLabel(it) }
+fun typeHint(t: String) = when (t) {
+    "RUN" -> tr("GPS, jarak, pace, langkah, rute", "GPS, distance, pace, steps, route")
+    "WALK" -> tr("GPS, jarak, langkah, rute", "GPS, distance, steps, route")
+    "ARM" -> tr("Dumbbell: timer per set & istirahat", "Dumbbells: set timer & rest")
+    else -> tr("Timer + jumlah lompatan", "Timer + jump count")
+}
 
 enum class DayStatus { UPCOMING, REST, DONE, PARTIAL, PENDING, EXCUSED, MISSED }
 data class DayInfo(val date: LocalDate, val planned: List<String>, val done: Set<String>, val note: String?, val status: DayStatus)
@@ -47,6 +52,21 @@ class PlanData(val workouts: List<Workout>, val notes: Map<String, String>, val 
             else -> DayStatus.MISSED
         }
         return DayInfo(d, p, done, note, st)
+    }
+
+    fun bestStreak(today: LocalDate = LocalDate.now()): Int {
+        var s = 0
+        var best = 0
+        var d = Prefs.start
+        while (!d.isAfter(today)) {
+            when (info(d, today).status) {
+                DayStatus.DONE, DayStatus.PARTIAL -> { s++; if (s > best) best = s }
+                DayStatus.MISSED -> s = 0
+                else -> {}
+            }
+            d = d.plusDays(1)
+        }
+        return best
     }
 
     /** Streak: DONE/PARTIAL days count, rest and excused days (with a reason note) pause it, a missed day breaks it. */
@@ -86,8 +106,8 @@ object Snapshot {
         val dao = ArcDb.get(c).dao()
         val pd = PlanData(dao.allWorkouts(), dao.allNotes().associate { it.day to it.note }, dao.allOverrides().associate { it.day to it.items })
         val info = pd.info(LocalDate.now())
-        val label = if (info.planned.isEmpty()) tr("Hari istirahat 😌", "Rest day 😌")
-        else (if (info.status == DayStatus.DONE) "✅ " else "") + planText(info.planned)
+        val label = if (info.planned.isEmpty()) tr("Hari istirahat", "Rest day")
+        else (if (info.status == DayStatus.DONE) tr("Selesai: ", "Done: ") else "") + planText(info.planned)
         c.getSharedPreferences("widget", Context.MODE_PRIVATE).edit()
             .putInt("streak", pd.streak()).putString("today", label).putInt("steps", StepTracker.today.value).apply()
         WorkoutWidget.refresh(c)
