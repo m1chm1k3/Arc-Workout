@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Arc" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/aw_bg</item>
+    </style>
+    <color name="aw_bg">#0A0A0B</color>
+    <color name="aw_orange">#FF6A13</color>
+</resources>
