@@ -30,7 +30,8 @@ data class TrackState(
     val distanceM: Double = 0.0,
     val steps: Int = 0,
     val speedMs: Float = 0f,
-    val points: List<Pair<Double, Double>> = emptyList()
+    val points: List<Pair<Double, Double>> = emptyList(),
+    val accuracyM: Float = -1f
 )
 
 object Tracker {
@@ -82,6 +83,10 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
     private var last: Location? = null
     private var stepBase = -1f
     private val times = ArrayList<Long>()
+    private var type = "RUN"
+    private var stepsSeen = false
+    private var curSteps = 0
+    private var stepsAtLast = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -96,16 +101,17 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
         nm.createNotificationChannel(NotificationChannel("track", "Tracking", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, "track")
-            .setContentTitle("Arc Fit")
+            .setContentTitle("ARC Fit")
             .setContentText(tr("Merekam rute dan langkah…", "Recording route and steps…"))
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true).setContentIntent(pi).build()
         ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
 
+        this.type = type; last = null; stepsSeen = false; curSteps = 0; stepsAtLast = 0; stepBase = -1f; times.clear()
         Tracker.state.value = TrackState(active = true, type = type, startTs = System.currentTimeMillis())
         try {
             val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 3f, this, Looper.getMainLooper())
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
         } catch (e: SecurityException) { Tracker.state.value = TrackState(); stopSelf(); return }
         val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
@@ -128,8 +134,9 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
             val app = applicationContext
             val dao = ArcDb.get(app).dao()
             Tracker.appScope.launch {
-                val w = Workout(type = s.type, startTs = s.startTs, durationSec = s.elapsedSec, distanceM = s.distanceM,
-                    steps = Prefs.estSteps(s.type, s.distanceM, s.steps))
+                val dist = Calc.fuseDistance(s.type, s.distanceM, s.steps)
+                val w = Workout(type = s.type, startTs = s.startTs, durationSec = s.elapsedSec, distanceM = dist,
+                    steps = Prefs.estSteps(s.type, dist, s.steps))
                 val id = dao.insertWorkout(w)
                 dao.insertPoints(pts.mapIndexed { i, p -> RoutePoint(workoutId = id, lat = p.first, lon = p.second, ts = ts.getOrElse(i) { s.startTs }) })
                 Tracker.lastSaved.value = w.copy(id = id)
@@ -145,11 +152,25 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
     }
 
     override fun onLocationChanged(loc: Location) {
-        if (loc.accuracy > 35f) return
+        Tracker.state.update { it.copy(accuracyM = if (loc.hasAccuracy()) loc.accuracy else -1f) }
+        if (!loc.hasAccuracy() || loc.accuracy > 15f) return          // weak fix (typical indoors)
         val prev = last
-        var d = 0.0
-        if (prev != null) { d = prev.distanceTo(loc).toDouble(); if (d < 2.0) return }
-        last = loc
+        if (prev == null) {
+            if (loc.accuracy <= 12f) accept(loc, 0.0)
+            return
+        }
+        val d = prev.distanceTo(loc).toDouble()
+        val dt = maxOf((loc.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1e9, 0.5)
+        val maxSpeed = if (type == "WALK") 4.5 else 9.5
+        if (d / dt > maxSpeed) return                                   // GPS jump
+        val noise = maxOf(6.0, (prev.accuracy + loc.accuracy) * 0.6)
+        if (d < noise) return                                           // inside the error circle: drift or standing still
+        if (stepsSeen && curSteps - stepsAtLast < 2) return            // no footsteps, so not really moving
+        accept(loc, d)
+    }
+
+    private fun accept(loc: Location, d: Double) {
+        last = loc; stepsAtLast = curSteps
         times.add(System.currentTimeMillis())
         Tracker.state.update { it.copy(distanceM = it.distanceM + d, speedMs = loc.speed, points = it.points + (loc.latitude to loc.longitude)) }
     }
@@ -157,7 +178,8 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
     override fun onSensorChanged(e: SensorEvent) {
         val v = e.values[0]
         if (stepBase < 0) stepBase = v
-        Tracker.state.update { it.copy(steps = (v - stepBase).toInt()) }
+        curSteps = (v - stepBase).toInt(); stepsSeen = true
+        Tracker.state.update { it.copy(steps = curSteps) }
     }
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     @Deprecated("legacy") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}

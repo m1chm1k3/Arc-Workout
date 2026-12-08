@@ -11,6 +11,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import java.time.Month
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -43,8 +46,10 @@ fun CalendarScreen(data: PlanData, selected: LocalDate, onSelect: (LocalDate) ->
     val today = LocalDate.now()
     var ym by remember { mutableStateOf(YearMonth.from(selected)) }
     LaunchedEffect(selected) { ym = YearMonth.from(selected) }
-    val minYm = YearMonth.from(Prefs.start)
-    val maxYm = YearMonth.from(today).plusMonths(12)
+    val minYm = YearMonth.of(2000, 1)
+    val maxYm = YearMonth.of(2100, 12)
+    var picker by remember { mutableStateOf(false) }
+    if (picker) MonthPicker(ym, { ym = it; picker = false }, { picker = false }, { ym = YearMonth.from(today); onSelect(today); picker = false })
     val info = data.info(selected, today)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
@@ -57,7 +62,7 @@ fun CalendarScreen(data: PlanData, selected: LocalDate, onSelect: (LocalDate) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { if (ym > minYm) ym = ym.minusMonths(1) }, enabled = ym > minYm) { ArcIcon(Ic.BACK) }
                         Text(ym.format(DateTimeFormatter.ofPattern("MMMM yyyy", appLocale())).replaceFirstChar { it.uppercase() },
-                            fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                            fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f).clickable { picker = true }, textAlign = TextAlign.Center)
                         IconButton(onClick = { if (ym < maxYm) ym = ym.plusMonths(1) }, enabled = ym < maxYm) {
                             ArcIcon(Ic.BACK, modifier = Modifier.graphicsLayer { rotationZ = 180f })
                         }
@@ -92,16 +97,16 @@ fun CalendarScreen(data: PlanData, selected: LocalDate, onSelect: (LocalDate) ->
                     Text(statusText(info.status), color = statusColor(info.status), fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(12.dp))
                     Label(tr("Rencana (ketuk untuk ubah)", "Plan (tap to change)"))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        ALL_TYPES.forEach { t ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState())) {
+                        allTypes().forEach { t ->
                             FilterChip(selected = info.planned.contains(t), onClick = {
-                                val new = ALL_TYPES.filter { x -> if (x == t) !info.planned.contains(t) else info.planned.contains(x) }
+                                val new = allTypes().filter { x -> if (x == t) !info.planned.contains(t) else info.planned.contains(x) }
                                 scope.launch(Dispatchers.IO) {
                                     if (new == Prefs.weekly(selected.dayOfWeek)) dao.delOverride(selected.toString())
                                     else dao.upsertOverride(DayOverride(selected.toString(), new.joinToString(",")))
                                     Snapshot.update(ctx.applicationContext)
                                 }
-                            }, label = { ArcIcon(typeIc(t), size = 20.dp) })
+                            }, label = { TypeMark(t, 20.dp) })
                         }
                     }
                     if (info.planned.isNotEmpty()) Muted(planText(info.planned), 13, Modifier.padding(top = 6.dp))
@@ -199,4 +204,32 @@ private fun statusText(s: DayStatus) = when (s) {
     DayStatus.PENDING -> tr("Belum dikerjakan hari ini", "Not done yet today")
     DayStatus.EXCUSED -> tr("Tidak dikerjakan (ada alasan)", "Skipped (with reason)")
     DayStatus.MISSED -> tr("Terlewat, tulis alasannya", "Missed, write the reason")
+}
+
+@Composable
+private fun MonthPicker(cur: YearMonth, onPick: (YearMonth) -> Unit, onDismiss: () -> Unit, onToday: () -> Unit) {
+    var year by remember { mutableStateOf(cur.year) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onToday) { Text(tr("Hari ini", "Today")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Tutup", "Close")) } },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { if (year > 2000) year-- }) { ArcIcon(Ic.BACK) }
+                Text("$year", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                IconButton(onClick = { if (year < 2100) year++ }) { ArcIcon(Ic.BACK, modifier = Modifier.graphicsLayer { rotationZ = 180f }) }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (r in 0 until 3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (c in 0 until 4) {
+                        val m = r * 4 + c + 1
+                        FilterChip(selected = year == cur.year && m == cur.monthValue, onClick = { onPick(YearMonth.of(year, m)) },
+                            label = { Text(Month.of(m).getDisplayName(TextStyle.SHORT, appLocale()), maxLines = 1) }, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    )
 }

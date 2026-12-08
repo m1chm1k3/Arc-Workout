@@ -11,6 +11,17 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 
+data class Custom(val id: Int, val name: String, val focus: String, val minutes: Int)
+data class AlarmItem(val id: Int, val hour: Int, val min: Int, val days: Int, val on: Boolean, val label: String)
+data class BodyEntry(val ts: Long, val kind: String, val value: Double)
+
+val FOCUS = listOf("ARM", "LEG", "CHEST", "BACK", "CORE", "FULL", "CARDIO")
+fun focusLabel(f: String): String = when (f) {
+    "ARM" -> tr("Tangan / lengan", "Arms"); "LEG" -> tr("Kaki", "Legs"); "CHEST" -> tr("Dada", "Chest")
+    "BACK" -> tr("Punggung", "Back"); "CORE" -> tr("Perut / core", "Core"); "FULL" -> tr("Seluruh tubuh", "Full body")
+    else -> "Cardio"
+}
+
 fun tr(id: String, en: String): String = if (Prefs.lang == "id") id else en
 fun appLocale(): Locale = if (Prefs.lang == "id") Locale("id", "ID") else Locale.US
 
@@ -74,6 +85,48 @@ object Prefs {
 
     fun dumbbellList(): List<Double> =
         dumbbells.split(",").mapNotNull { it.trim().toDoubleOrNull() }.distinct().ifEmpty { listOf(2.5) }
+
+    var name: String
+        get() = sp.getString("uname", "Michael") ?: "Michael"
+        set(v) { sp.edit().putString("uname", v).apply() }
+
+    // ---- custom workout types
+    fun customs(): List<Custom> = (sp.getString("customs", "") ?: "").lines().filter { it.isNotBlank() }.mapNotNull { l ->
+        val p = l.split("|", limit = 4)
+        val id = p.getOrNull(0)?.toIntOrNull()
+        if (p.size < 4 || id == null) null else Custom(id, p[3], p[1], p[2].toIntOrNull() ?: 0)
+    }
+    fun addCustom(name: String, focus: String, minutes: Int) {
+        val l = customs() + Custom((customs().maxOfOrNull { it.id } ?: 0) + 1, name, focus, minutes)
+        sp.edit().putString("customs", l.joinToString("\n") { "${it.id}|${it.focus}|${it.minutes}|${it.name.replace("|", " ").replace("\n", " ")}" }).apply()
+    }
+
+    // ---- alarms
+    fun alarms(): List<AlarmItem> = (sp.getString("alarms", "") ?: "").lines().filter { it.isNotBlank() }.mapNotNull { l ->
+        val p = l.split("|", limit = 6)
+        runCatching { AlarmItem(p[0].toInt(), p[1].toInt(), p[2].toInt(), p[3].toInt(), p[4] == "1", p[5]) }.getOrNull()
+    }
+    fun saveAlarms(l: List<AlarmItem>) {
+        sp.edit().putString("alarms", l.joinToString("\n") { "${it.id}|${it.hour}|${it.min}|${it.days}|${if (it.on) 1 else 0}|${it.label.replace("|", " ").replace("\n", " ")}" }).apply()
+    }
+
+    // ---- body log: weight (W, monthly) and height (H, yearly)
+    fun bodyLog(): List<BodyEntry> = (sp.getString("bodylog", "") ?: "").lines().filter { it.isNotBlank() }.mapNotNull { l ->
+        val p = l.split("|")
+        runCatching { BodyEntry(p[0].toLong(), p[1], p[2].toDouble()) }.getOrNull()
+    }
+    private fun saveBody(l: List<BodyEntry>) {
+        sp.edit().putString("bodylog", l.joinToString("\n") { "${it.ts}|${it.kind}|${it.value}" }).apply()
+    }
+    fun addBody(kind: String, value: Double) {
+        saveBody(bodyLog() + BodyEntry(System.currentTimeMillis(), kind, value))
+        if (kind == "W") weightKg = value.toFloat()
+    }
+    fun deleteBody(e: BodyEntry) { saveBody(bodyLog().filter { !(it.ts == e.ts && it.kind == e.kind) }) }
+    private fun lastTs(kind: String): LocalDate? = bodyLog().filter { it.kind == kind }.maxOfOrNull { it.ts }
+        ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
+    fun dueWeight(): Boolean { val l = lastTs("W") ?: return true; val n = LocalDate.now(); return l.year != n.year || l.month != n.month }
+    fun dueHeight(): Boolean { val l = lastTs("H") ?: return true; return l.year != LocalDate.now().year }
 
     fun exportAll(): JSONObject = JSONObject().also { o -> sp.all.forEach { (k, v) -> if (v != null) o.put(k, v) } }
     fun importAll(j: JSONObject) {

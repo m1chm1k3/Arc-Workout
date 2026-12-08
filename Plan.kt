@@ -12,16 +12,22 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 val ALL_TYPES = listOf("RUN", "WALK", "ARM", "SKIP")
+fun allTypes(): List<String> = ALL_TYPES + Prefs.customs().map { "X${it.id}" }
 
 fun typeLabel(t: String) = when (t) {
-    "RUN" -> tr("Lari", "Run"); "WALK" -> tr("Jalan", "Walk"); "ARM" -> "Arm day"; else -> "Skipping"
+    "RUN" -> tr("Lari", "Run"); "WALK" -> tr("Jalan", "Walk"); "ARM" -> "Arm day"; "SKIP" -> "Skipping"
+    else -> Prefs.customs().firstOrNull { "X${it.id}" == t }?.name ?: tr("Lainnya", "Other")
 }
+fun workoutLabel(w: Workout): String =
+    if (w.type.startsWith("X")) (Prefs.customs().firstOrNull { "X${it.id}" == w.type }?.name ?: w.note.substringBefore(" | ").ifBlank { tr("Lainnya", "Other") })
+    else typeLabel(w.type)
 fun planText(items: List<String>) = items.joinToString(" + ") { typeLabel(it) }
 fun typeHint(t: String) = when (t) {
     "RUN" -> tr("GPS, jarak, pace, langkah, rute", "GPS, distance, pace, steps, route")
     "WALK" -> tr("GPS, jarak, langkah, rute", "GPS, distance, steps, route")
     "ARM" -> tr("Dumbbell: timer per set & istirahat", "Dumbbells: set timer & rest")
-    else -> tr("Timer + jumlah lompatan", "Timer + jump count")
+    "SKIP" -> tr("Timer + jumlah lompatan", "Timer + jump count")
+    else -> Prefs.customs().firstOrNull { "X${it.id}" == t }?.let { "${focusLabel(it.focus)}  •  ${it.minutes} ${tr("menit", "min")}" } ?: ""
 }
 
 enum class DayStatus { UPCOMING, REST, DONE, PARTIAL, PENDING, EXCUSED, MISSED }

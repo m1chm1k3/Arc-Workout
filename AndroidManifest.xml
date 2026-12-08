@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
@@ -17,7 +20,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="Arc Fit"
+        android:label="ARC Fit"
         android:theme="@style/Theme.Arc">
         <activity
             android:name=".MainActivity"
@@ -33,19 +36,24 @@
             android:name=".TrackingService"
             android:exported="false"
             android:foregroundServiceType="location" />
+        <activity android:name=".AlarmActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true"
+            android:excludeFromRecents="true" android:launchMode="singleInstance" android:taskAffinity="" />
+        <service android:name=".AlarmService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name=".AlarmReceiver" android:exported="false" />
+        <provider android:name=".OfficeProvider" android:authorities="com.michael.arc.workout.provider" android:exported="true" />
         <receiver android:name=".ReminderReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-        <receiver android:name=".StreakWidget" android:exported="true" android:label="Arc Fit - Streak">
+        <receiver android:name=".StreakWidget" android:exported="true" android:label="ARC Fit - Streak">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
-        <receiver android:name=".SetsWidget" android:exported="true" android:label="Arc Fit - Sets">
+        <receiver android:name=".SetsWidget" android:exported="true" android:label="ARC Fit - Sets">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

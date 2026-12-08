@@ -20,8 +20,33 @@ object Calc {
             "RUN" -> interp(speed, RUN)
             "WALK" -> interp(speed, WALK)
             "ARM" -> 4.0
-            else -> 11.0
+            "SKIP" -> 11.0
+            else -> when (Prefs.customs().firstOrNull { "X${it.id}" == w.type }?.focus) {
+                "CARDIO" -> 7.0; "FULL" -> 6.0; "LEG" -> 5.5; "CORE" -> 3.8; "ARM", "CHEST", "BACK" -> 4.0; else -> 4.5
+            }
         }
+    }
+
+    /**
+     * GPS is unreliable on short or indoor movement. When the user calibrated their stride, the step-based distance
+     * is used whenever GPS is clearly off (far too short or far too long compared to the steps counted).
+     */
+    fun fuseDistance(type: String, gpsM: Double, sensorSteps: Int): Double {
+        val spm = Prefs.stepsPer10m(type)
+        if (spm <= 0f || sensorSteps <= 0) return gpsM
+        val stepM = sensorSteps / spm * 10.0
+        return if (gpsM < stepM * 0.5 || gpsM > stepM * 1.4) stepM else gpsM
+    }
+
+    data class Stats(val sessions: Int, val activeDays: Int, val minutes: Long, val km: Double, val kcal: Double, val sets: Int, val jumps: Int)
+
+    fun stats(w: List<Workout>, from: java.time.LocalDate, to: java.time.LocalDate): Stats {
+        val l = w.filter { val d = dayOf(it.startTs); !d.isBefore(from) && !d.isAfter(to) }
+        return Stats(
+            l.size, l.map { dayOf(it.startTs) }.distinct().size, l.sumOf { it.durationSec } / 60,
+            l.filter { it.type == "RUN" || it.type == "WALK" }.sumOf { it.distanceM } / 1000.0,
+            l.sumOf { kcal(it) }, l.filter { it.type == "ARM" }.sumOf { it.count }, l.filter { it.type == "SKIP" }.sumOf { it.count }
+        )
     }
 
     fun kcal(w: Workout, kg: Double = Prefs.weightKg.toDouble()): Double = met(w) * kg * (w.durationSec / 3600.0)

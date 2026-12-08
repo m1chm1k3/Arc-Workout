@@ -7,6 +7,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,6 +68,8 @@ fun SettingsScreen() {
     Column {
         ScreenTitle(tr("Pengaturan", "Settings"), icon = Ic.SLIDERS)
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { AlarmsCard() }
+            item { ProfileCard() }
             item {
                 ArcCard {
                     Text(tr("Tampilan & bahasa", "Look & language"), fontWeight = FontWeight.Bold)
@@ -98,14 +102,14 @@ fun SettingsScreen() {
                     Muted(tr("Default: Sabtu lari, hari lain arm day + skipping.", "Default: Saturday run, other days arm day + skipping."), 12)
                     Spacer(Modifier.height(6.dp))
                     DayOfWeek.entries.forEach { d ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                             Text(d.getDisplayName(TextStyle.SHORT, appLocale()), modifier = Modifier.width(44.dp))
-                            ALL_TYPES.forEach { t ->
+                            allTypes().forEach { t ->
                                 val cur = plan[d.value] ?: emptyList()
                                 FilterChip(cur.contains(t), {
-                                    val new = ALL_TYPES.filter { x -> if (x == t) !cur.contains(t) else cur.contains(x) }
+                                    val new = allTypes().filter { x -> if (x == t) !cur.contains(t) else cur.contains(x) }
                                     plan[d.value] = new; Prefs.setWeekly(d, new)
-                                }, label = { ArcIcon(typeIc(t), size = 20.dp) }, modifier = Modifier.padding(end = 4.dp))
+                                }, label = { TypeMark(t, 20.dp) }, modifier = Modifier.padding(end = 4.dp))
                             }
                         }
                     }

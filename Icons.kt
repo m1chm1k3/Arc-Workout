@@ -23,9 +23,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Ic { HOME, BOLT, CALENDAR, CHART, SLIDERS, ROUTE, STEPS, DUMBBELL, ROPE, FLAME, CHECK, ALERT, BELL, BACK, TROPHY, CLOCK, DOWNLOAD, GLOBE, STAR, LOCK, TARGET, PLAY, CLOSE, SHARE }
+enum class Ic { HOME, BOLT, CALENDAR, CHART, SLIDERS, ROUTE, STEPS, DUMBBELL, ROPE, FLAME, CHECK, ALERT, BELL, BACK, TROPHY, CLOCK, DOWNLOAD, GLOBE, STAR, LOCK, TARGET, PLAY, CLOSE, SHARE, PLUS }
 
-fun typeIc(t: String): Ic = when (t) { "RUN" -> Ic.ROUTE; "WALK" -> Ic.STEPS; "ARM" -> Ic.DUMBBELL; else -> Ic.ROPE }
+fun typeIc(t: String): Ic = when (t) { "RUN" -> Ic.ROUTE; "WALK" -> Ic.STEPS; "ARM" -> Ic.DUMBBELL; "SKIP" -> Ic.ROPE; else -> Ic.BOLT }
 
 private fun path(b: Path.() -> Unit): Path = Path().apply(b)
 
@@ -112,6 +112,7 @@ fun DrawScope.drawIc(ic: Ic, color: Color, sw: Float) {
             Ic.TARGET -> { circle(12f, 12f, 8.5f); circle(12f, 12f, 4.5f); circle(12f, 12f, 0.9f, true) }
             Ic.PLAY -> p { moveTo(8f, 5f); lineTo(19f, 12f); lineTo(8f, 19f); close() }
             Ic.CLOSE -> { line(6f, 6f, 18f, 18f); line(18f, 6f, 6f, 18f) }
+            Ic.PLUS -> { line(12f, 5f, 12f, 19f); line(5f, 12f, 19f, 12f) }
             Ic.SHARE -> {
                 circle(18f, 5.5f, 2.6f); circle(6f, 12f, 2.6f); circle(18f, 18.5f, 2.6f)
                 line(8.3f, 10.8f, 15.7f, 6.7f); line(8.3f, 13.2f, 15.7f, 17.3f)
@@ -129,11 +130,10 @@ fun ArcIcon(ic: Ic, modifier: Modifier = Modifier, tint: Color = LocalContentCol
 /** Wolf head, line art on a 100x100 grid. Shared by the Compose logo, the share card and the launcher icon. */
 object WolfData {
     val strokes: List<Pair<List<Pair<Float, Float>>, Boolean>> = listOf(
-        listOf(50f to 31f, 37f to 37f, 15f to 5f, 19f to 41f, 4f to 59f, 26f to 63f, 36f to 81f, 50f to 97f, 64f to 81f, 74f to 63f, 96f to 59f, 81f to 41f, 85f to 5f, 63f to 37f) to true,
-        listOf(22f to 48f, 44f to 59f) to false,
-        listOf(78f to 48f, 56f to 59f) to false,
-        listOf(50f to 31f, 50f to 57f) to false,
-        listOf(44f to 79f, 56f to 79f, 50f to 87f) to true
+        listOf(50.0f to 37.0f, 38.0f to 31.0f, 26.0f to 3.0f, 20.0f to 35.0f, 8.0f to 51.0f, 16.0f to 53.0f, 11.0f to 63.0f, 23.0f to 64.0f, 31.0f to 79.0f, 44.0f to 94.0f, 50.0f to 97.0f, 56.0f to 94.0f, 69.0f to 79.0f, 77.0f to 64.0f, 89.0f to 63.0f, 84.0f to 53.0f, 92.0f to 51.0f, 80.0f to 35.0f, 74.0f to 3.0f, 62.0f to 31.0f) to true,
+        listOf(24.0f to 50.0f, 43.0f to 60.0f) to false,
+        listOf(76.0f to 50.0f, 57.0f to 60.0f) to false,
+        listOf(45.0f to 67.0f, 50.0f to 86.0f, 55.0f to 67.0f) to false
     )
 }
 
@@ -145,20 +145,21 @@ private fun wolfPaths(): List<Path> = WolfData.strokes.map { (pts, closed) ->
 }
 
 @Composable
-fun WolfLogo(modifier: Modifier = Modifier, progress: Float = 1f, color: Color = ORANGE, strokeW: Float = 3.2f) {
+fun WolfLogo(modifier: Modifier = Modifier, progress: Float = 1f, color: Color = ORANGE, strokeW: Float = 3.4f) {
     val paths = remember { wolfPaths() }
     Canvas(modifier) {
         val s = size.minDimension / 100f
         val st = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
         scale(s, pivot = Offset.Zero) {
             val pm = PathMeasure()
+            val brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 1f), Color(0xFFFF8A3D), Color(0xFFE5520A)), startY = 0f, endY = 100f)
             paths.forEach { p ->
-                if (progress >= 0.999f) drawPath(p, color, style = st)
+                if (progress >= 0.999f) drawPath(p, brush, style = st)
                 else {
                     pm.setPath(p, false)
                     val seg = Path()
                     pm.getSegment(0f, pm.length * progress, seg, true)
-                    drawPath(seg, color, style = st)
+                    drawPath(seg, brush, style = st)
                 }
             }
         }

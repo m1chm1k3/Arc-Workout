@@ -110,6 +110,21 @@ fun IconBadge(ic: Ic, size: Dp = 44.dp, tint: Color = MaterialTheme.colorScheme.
 }
 
 @Composable
+fun TypeBadge(t: String, size: Dp = 44.dp) {
+    if (!t.startsWith("X")) { IconBadge(typeIc(t), size); return }
+    val c = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(c.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+        Text(typeLabel(t).take(1).uppercase(), color = c, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.4f).sp)
+    }
+}
+
+@Composable
+fun TypeMark(t: String, size: Dp = 20.dp) {
+    if (!t.startsWith("X")) ArcIcon(typeIc(t), size = size)
+    else Text(typeLabel(t).take(1).uppercase(), fontWeight = FontWeight.Bold, fontSize = (size.value * 0.8f).sp)
+}
+
+@Composable
 fun ArcProgress(target: Float, modifier: Modifier = Modifier) {
     var go by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { go = true }

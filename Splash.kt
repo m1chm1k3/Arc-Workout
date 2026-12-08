@@ -23,11 +23,9 @@ import kotlinx.coroutines.delay
 fun SplashScreen(onDone: () -> Unit) {
     val draw = remember { Animatable(0f) }
     val title = remember { Animatable(0f) }
-    val foot = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         draw.animateTo(1f, tween(1250, easing = FastOutSlowInEasing))
         title.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
-        foot.animateTo(1f, tween(400))
         delay(650)
         onDone()
     }
@@ -40,15 +38,11 @@ fun SplashScreen(onDone: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.graphicsLayer { alpha = title.value; translationY = (1f - title.value) * 24f }
             ) {
-                Text("Arc ", fontSize = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text("ARC ", fontSize = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 Text("F", fontSize = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = ORANGE)
                 ArcIcon(Ic.BOLT, tint = ORANGE, size = 34.dp, stroke = 2.6f)
                 Text("t", fontSize = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = ORANGE)
             }
         }
-        Text(
-            "Made by Claude", fontSize = 12.sp, letterSpacing = 1.sp, color = Color(0xFF8A8A93),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 28.dp).graphicsLayer { alpha = foot.value }
-        )
     }
 }

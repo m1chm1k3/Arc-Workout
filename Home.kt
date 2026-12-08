@@ -25,7 +25,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
 @Composable
-fun HomeScreen(data: PlanData, onStart: (String) -> Unit, onOpenDay: (LocalDate) -> Unit) {
+fun HomeScreen(data: PlanData, onStart: (String) -> Unit, onOpenDay: (LocalDate) -> Unit, onOpenBody: () -> Unit) {
     val today = LocalDate.now()
     val info = data.info(today)
     val streak = data.streak(today)
@@ -85,6 +85,20 @@ fun HomeScreen(data: PlanData, onStart: (String) -> Unit, onOpenDay: (LocalDate)
                 }
             }
         }
+        if (Prefs.dueWeight() || Prefs.dueHeight()) item {
+            Box(Modifier.appear(2)) {
+                ArcCard(onClick = onOpenBody) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(Ic.TARGET, 44.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(if (Prefs.dueWeight()) tr("Waktunya timbang berat badan", "Time to weigh in") else tr("Waktunya ukur tinggi badan", "Time to measure your height"), fontWeight = FontWeight.Bold)
+                            Muted(tr("Ketuk untuk mencatat", "Tap to log it"), 12)
+                        }
+                    }
+                }
+            }
+        }
         item {
             Box(Modifier.appear(3)) {
                 ArcCard {
@@ -98,7 +112,7 @@ fun HomeScreen(data: PlanData, onStart: (String) -> Unit, onOpenDay: (LocalDate)
                     info.planned.forEach { t ->
                         val done = info.done.contains(t)
                         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconBadge(typeIc(t), 44.dp)
+                            TypeBadge(t, 44.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(typeLabel(t), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)

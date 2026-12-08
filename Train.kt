@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.horizontalScroll
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.VibrationEffect
@@ -65,34 +66,125 @@ fun TrainScreen(data: PlanData, mode: String?, setMode: (String?) -> Unit) {
             else fadeIn(tween(320)) togetherWith (fadeOut(tween(200)) + slideOutVertically(tween(300)) { it / 10 })
         }, label = "train"
     ) { m ->
-        when (m) {
-            "RUN", "WALK" -> LiveScreen(m ?: "RUN", { setMode(null) })
-            "ARM" -> ArmScreen { setMode(null) }
-            "SKIP" -> SkipScreen { setMode(null) }
-            else -> {
-                val info = data.info(LocalDate.now())
-                Column {
-                    ScreenTitle(tr("Latihan", "Train"), icon = Ic.BOLT)
-                    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ALL_TYPES.forEachIndexed { i, t ->
-                            Box(Modifier.appear(i)) {
-                                ArcCard(onClick = { setMode(t) }) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconBadge(typeIc(t), 52.dp)
-                                        Spacer(Modifier.width(14.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(typeLabel(t), fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                            Muted(typeHint(t))
-                                        }
-                                        if (info.done.contains(t)) ArcIcon(Ic.CHECK, tint = MaterialTheme.colorScheme.primary, stroke = 2.4f)
-                                        else if (info.planned.contains(t)) Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                                    }
-                                }
+        val custom = if (m != null && m.startsWith("X")) Prefs.customs().firstOrNull { "X${it.id}" == m } else null
+        when {
+            m == "RUN" || m == "WALK" -> LiveScreen(m ?: "RUN", { setMode(null) })
+            m == "ARM" -> ArmScreen { setMode(null) }
+            m == "SKIP" -> SkipScreen { setMode(null) }
+            custom != null -> CustomScreen(custom) { setMode(null) }
+            else -> TrainMenu(data, setMode)
+        }
+    }
+}
+
+@Composable
+private fun TrainMenu(data: PlanData, setMode: (String?) -> Unit) {
+    val info = data.info(LocalDate.now())
+    var adding by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    val customs = remember(tick) { Prefs.customs() }
+    if (adding) AddCustomDialog({ adding = false }) { adding = false; tick++ }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        ScreenTitle(tr("Latihan", "Train"), icon = Ic.BOLT)
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            (ALL_TYPES + customs.map { "X${it.id}" }).forEachIndexed { i, t ->
+                Box(Modifier.appear(i)) {
+                    ArcCard(onClick = { setMode(t) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TypeBadge(t, 52.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(typeLabel(t), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                Muted(typeHint(t))
                             }
+                            if (info.done.contains(t)) ArcIcon(Ic.CHECK, tint = MaterialTheme.colorScheme.primary, stroke = 2.4f)
+                            else if (info.planned.contains(t)) Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                         }
                     }
                 }
             }
+            ArcCard(onClick = { adding = true }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(Ic.PLUS, 52.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text(tr("Tambah jenis olahraga", "Add activity type"), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Muted(tr("Nama, fokus (kaki, tangan, ...), durasi", "Name, focus (legs, arms, ...), duration"))
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun AddCustomDialog(onDismiss: () -> Unit, onSave: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var focus by remember { mutableStateOf("FULL") }
+    var minutes by remember { mutableStateOf("30") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Jenis olahraga baru", "New activity type"), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Nama (mis. Futsal, Renang)", "Name (e.g. Futsal, Swimming)")) }, modifier = Modifier.fillMaxWidth())
+                Muted(tr("Fokus", "Focus"), 12)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FOCUS.forEach { f -> FilterChip(selected = focus == f, onClick = { focus = f }, label = { Text(focusLabel(f)) }) }
+                }
+                OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit) }, singleLine = true, label = { Text(tr("Durasi biasa (menit)", "Usual duration (min)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { Prefs.addCustom(name.trim(), focus, minutes.toIntOrNull() ?: 30); onSave() }) { Text(tr("Simpan", "Save")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Batal", "Cancel")) } }
+    )
+}
+
+@Composable
+private fun CustomScreen(c: Custom, onBack: () -> Unit) {
+    KeepScreenOn()
+    val ctx = LocalContext.current
+    val dao = remember { ArcDb.get(ctx).dao() }
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var startMs by remember { mutableLongStateOf(0L) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var stopped by remember { mutableStateOf(false) }
+    var notes by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(false) }
+    LaunchedEffect(running) { while (running) { elapsed = (System.currentTimeMillis() - startMs) / 1000; delay(250) } }
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle(c.name, onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ArcCard {
+                Muted("${focusLabel(c.focus)}  •  ${tr("target", "target")} ${c.minutes} ${tr("menit", "min")}".uppercase(), 11)
+                Text(fmtTime(elapsed), fontSize = 60.sp, fontWeight = FontWeight.Bold)
+                if (c.minutes > 0) { Spacer(Modifier.height(8.dp)); ArcProgress(elapsed / (c.minutes * 60f)) }
+            }
+            if (stopped) {
+                OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), minLines = 2,
+                    label = { Text(tr("Catatan (opsional)", "Notes (optional)")) })
+                ArcButton(onClick = {
+                    val dur = elapsed; val s = startMs; val n = notes.trim()
+                    stopped = false; elapsed = 0; notes = ""; saved = true
+                    scope.launch(Dispatchers.IO) {
+                        val wk = Workout(type = "X${c.id}", startTs = s, durationSec = dur, note = if (n.isBlank()) c.name else "${c.name} | $n")
+                        val id = dao.insertWorkout(wk)
+                        Tracker.lastSaved.value = wk.copy(id = id)
+                        Snapshot.update(ctx.applicationContext)
+                    }
+                }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) { Text(tr("Simpan", "Save"), fontWeight = FontWeight.Bold) }
+            } else ArcButton(
+                onClick = { if (!running) { startMs = System.currentTimeMillis(); elapsed = 0; saved = false; running = true } else { running = false; stopped = true } },
+                modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(18.dp),
+                colors = if (running) ButtonDefaults.buttonColors(containerColor = RED) else ButtonDefaults.buttonColors()
+            ) { Text(if (running) tr("SELESAI", "FINISH") else tr("MULAI", "START"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            if (saved) Text(tr("Tersimpan", "Saved"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -109,6 +201,7 @@ private fun LiveScreen(initial: String, onBack: () -> Unit) {
     val hasLoc = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     val accent = MaterialTheme.colorScheme.primary
     val shownType = if (st.active) st.type else type
+    val dist = Calc.fuseDistance(shownType, st.distanceM, st.steps)
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(typeLabel(shownType), onBack, typeIc(shownType))
@@ -121,14 +214,15 @@ private fun LiveScreen(initial: String, onBack: () -> Unit) {
                 Text(fmtTime(st.elapsedSec), fontSize = 56.sp, fontWeight = FontWeight.Bold)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile(Modifier.weight(1f), tr("Jarak", "Distance"), fmtKm(st.distanceM), "km")
-                StatTile(Modifier.weight(1f), "Pace", fmtPace(st.distanceM, st.elapsedSec), "/km")
+                StatTile(Modifier.weight(1f), tr("Jarak", "Distance"), fmtKm(dist), "km")
+                StatTile(Modifier.weight(1f), "Pace", fmtPace(dist, st.elapsedSec), "/km")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile(Modifier.weight(1f), tr("Langkah", "Steps"), "${Prefs.estSteps(shownType, st.distanceM, st.steps)}")
+                StatTile(Modifier.weight(1f), tr("Langkah", "Steps"), "${Prefs.estSteps(shownType, dist, st.steps)}")
                 StatTile(Modifier.weight(1f), tr("Kecepatan", "Speed"), String.format(Locale.US, "%.1f", st.speedMs * 3.6f), "km/h")
             }
             RouteCanvas(st.points, accent, Modifier.fillMaxWidth().height(200.dp))
+            if (st.active) GpsStatus(st.accuracyM)
             if (!st.active && Prefs.stepsPer10m(shownType) <= 0f) Muted(tr("Tip: kalibrasi langkah di Pengaturan supaya jumlah langkah akurat.", "Tip: calibrate your steps in Settings for accurate step counts."), 12)
             if (!hasLoc && !st.active) Muted(tr("Izinkan akses lokasi dan nyalakan GPS untuk merekam rute.", "Allow location access and turn GPS on to record the route."), 12)
             ArcButton(
@@ -143,6 +237,22 @@ private fun LiveScreen(initial: String, onBack: () -> Unit) {
             ) { Text(if (st.active) tr("SELESAI", "FINISH") else tr("MULAI", "START"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun GpsStatus(acc: Float) {
+    val (col, text) = when {
+        acc < 0f -> MaterialTheme.colorScheme.onSurfaceVariant to tr("Mencari sinyal GPS...", "Searching for GPS...")
+        acc <= 10f -> MaterialTheme.colorScheme.primary to "GPS ±${acc.toInt()} m"
+        acc <= 20f -> Color(0xFFE0A100) to "GPS ±${acc.toInt()} m"
+        else -> RED to "GPS ±${acc.toInt()} m"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).clip(CircleShape).background(col))
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 13.sp, color = col, fontWeight = FontWeight.SemiBold)
+        if (acc > 15f) Muted("   " + tr("Sinyal lemah (indoor?): jarak tidak dihitung dari GPS", "Weak signal (indoors?): GPS distance is ignored"), 11)
     }
 }
 

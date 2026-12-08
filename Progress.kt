@@ -11,6 +11,20 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,17 +60,19 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+object Nav { var progressSeg by mutableStateOf(0) }
+
 private data class Badge(val ic: Ic, val title: String, val desc: String, val value: Double, val target: Double)
 
 @Composable
 fun ProgressScreen(data: PlanData) {
-    var seg by rememberSaveable { mutableStateOf(0) }
+    val seg = Nav.progressSeg
     Column {
         ScreenTitle(tr("Progres", "Progress"), icon = Ic.CHART)
-        Segmented(listOf(tr("Pencapaian", "Achievements"), tr("Riwayat", "History")), seg) { seg = it }
+        Segmented(listOf(tr("Pencapaian", "Achievements"), tr("Riwayat", "History"), tr("Tubuh", "Body")), seg) { Nav.progressSeg = it }
         Spacer(Modifier.height(10.dp))
         AnimatedContent(targetState = seg, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) }, label = "seg") { s ->
-            if (s == 0) Dashboard(data) else HistoryContent(data)
+            when (s) { 0 -> Dashboard(data); 1 -> HistoryContent(data); else -> BodyScreen() }
         }
     }
 }
@@ -200,7 +216,9 @@ private fun Dashboard(data: PlanData) {
     val kcalWalk = walks.sumOf { Calc.kcal(it, kgBody) }
     val kcalArm = arms.sumOf { Calc.kcal(it, kgBody) }
     val kcalSkip = skips.sumOf { Calc.kcal(it, kgBody) }
-    val kcalTotal = kcalRun + kcalWalk + kcalArm + kcalSkip
+    val customW = w.filter { it.type.startsWith("X") }
+    val kcalCustom = customW.sumOf { Calc.kcal(it, kgBody) }
+    val kcalTotal = kcalRun + kcalWalk + kcalArm + kcalSkip + kcalCustom
     val reps = data.sets.sumOf { it.reps }
     val volume = data.sets.sumOf { Calc.volume(it, kgBody) }
     val effective = data.sets.count { it.reps >= 8 }
@@ -238,7 +256,7 @@ private fun Dashboard(data: PlanData) {
     val cRun = MaterialTheme.colorScheme.primary
     val parts = listOf(
         runs.size.toFloat() to cRun, walks.size.toFloat() to Color(0xFFFFA45C),
-        arms.size.toFloat() to Color(0xFFB84A00), skips.size.toFloat() to Color(0xFF8E8E98)
+        arms.size.toFloat() to Color(0xFFB84A00), skips.size.toFloat() to Color(0xFF8E8E98), customW.size.toFloat() to Color(0xFF5E5E66)
     )
 
     val badges = listOf(
@@ -287,24 +305,8 @@ private fun Dashboard(data: PlanData) {
                 StatTile(Modifier.weight(1f), tr("Total waktu", "Time"), String.format(Locale.US, "%.1f", totalMin / 60.0), tr("jam", "h"))
             }
         }
-        item {
-            Box(Modifier.appear(3)) {
-                ArcCard {
-                    Label(tr("Aktif 7 hari terakhir (menit)", "Active last 7 days (min)"))
-                    Spacer(Modifier.height(12.dp))
-                    LineChart(minsByDay, dayLabels, Modifier.fillMaxWidth().height(160.dp))
-                }
-            }
-        }
-        item {
-            Box(Modifier.appear(4)) {
-                ArcCard {
-                    Label(tr("Jarak per minggu (km)", "Distance per week (km)"))
-                    Spacer(Modifier.height(12.dp))
-                    LineChart(kmByWeek, weekLabels, Modifier.fillMaxWidth().height(160.dp))
-                }
-            }
-        }
+        item { Box(Modifier.appear(3)) { TrendCard(w) } }
+        item { Box(Modifier.appear(4)) { SummaryCard(data) } }
         item {
             Box(Modifier.appear(5)) {
                 ArcCard {
@@ -314,7 +316,7 @@ private fun Dashboard(data: PlanData) {
                         DonutChart(parts, "${w.size}", tr("sesi", "sessions"), Modifier.size(160.dp))
                         Spacer(Modifier.width(20.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            listOf("RUN", "WALK", "ARM", "SKIP").forEachIndexed { i, t ->
+                            listOf("RUN", "WALK", "ARM", "SKIP", "X").forEachIndexed { i, t ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(10.dp).clip(CircleShape).background(parts[i].second))
                                     Spacer(Modifier.width(8.dp))
@@ -334,7 +336,7 @@ private fun Dashboard(data: PlanData) {
                         IconBadge(Ic.FLAME, 56.dp)
                         Spacer(Modifier.width(14.dp))
                         Column {
-                            Label(tr("Total kalori terbakar", "Total calories burned"))
+                            Label(tr("Energi terpakai (kalori terbakar)", "Energy used (calories burned)"))
                             Row(verticalAlignment = Alignment.Bottom) {
                                 Text(String.format(Locale.US, "%.0f", kcalTotal), fontSize = 34.sp, fontWeight = FontWeight.Bold)
                                 Text(" kkal", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
@@ -346,7 +348,8 @@ private fun Dashboard(data: PlanData) {
                     RecordRow(Ic.STEPS, tr("Jalan", "Walk"), "${walks.size}x  •  ${String.format(Locale.US, "%.1f", walks.sumOf { it.distanceM } / 1000.0)} km", kcalWalk)
                     RecordRow(Ic.DUMBBELL, "Arm day", "${arms.size}x  •  $setCount set  •  $reps reps", kcalArm)
                     RecordRow(Ic.ROPE, "Skipping", "${skips.size}x  •  $jumps ${tr("lompatan", "jumps")}", kcalSkip)
-                    Muted(tr("Estimasi berdasarkan berat badan ${String.format(Locale.US, "%.0f", kgBody)} kg (atur di Pengaturan).", "Estimate based on ${String.format(Locale.US, "%.0f", kgBody)} kg body weight (set in Settings)."), 11, Modifier.padding(top = 4.dp))
+                    if (customW.isNotEmpty()) RecordRow(Ic.BOLT, tr("Lainnya", "Other"), "${customW.size}x  •  ${customW.sumOf { it.durationSec } / 60} ${tr("menit", "min")}", kcalCustom)
+                    Muted(tr("Estimasi dari berat badan ${String.format(Locale.US, "%.0f", kgBody)} kg. Untuk menambah massa otot dan berat, tambahkan angka ini ke kebutuhan makan harianmu.", "Estimated from ${String.format(Locale.US, "%.0f", kgBody)} kg body weight. To build muscle and gain weight, add this to your daily food needs."), 11, Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -375,6 +378,7 @@ private fun Dashboard(data: PlanData) {
                 }
             }
         }
+        item { Box(Modifier.appear(8)) { HeightCard(jumps, skips.size) } }
         item {
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Lencana", "Badges"), fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -397,6 +401,267 @@ private fun Dashboard(data: PlanData) {
                         }
                     }
                     if (done) ArcIcon(Ic.CHECK, tint = MaterialTheme.colorScheme.primary, stroke = 2.4f)
+                }
+            }
+        }
+    }
+}
+
+
+// ---------------------------------------------------------------- trend with time ranges
+private fun buckets(w: List<Workout>, range: Int, metric: Int, today: LocalDate): Pair<List<Float>, List<String>> {
+    val start = when (range) {
+        0 -> today.minusDays(6)
+        1 -> today.minusDays(29)
+        2 -> today.minusMonths(3).plusDays(1)
+        3 -> LocalDate.of(today.year, 1, 1)
+        4 -> today.minusYears(1).plusDays(1)
+        else -> w.minOfOrNull { dayOf(it.startTs) } ?: today.minusDays(29)
+    }
+    val days = ChronoUnit.DAYS.between(start, today).toInt() + 1
+    fun v(x: Workout): Double = when (metric) {
+        0 -> x.durationSec / 60.0
+        1 -> if (x.type == "RUN" || x.type == "WALK") x.distanceM / 1000.0 else 0.0
+        else -> Calc.kcal(x)
+    }
+    val inRange = w.filter { val d = dayOf(it.startTs); !d.isBefore(start) && !d.isAfter(today) }
+    val vals = ArrayList<Float>()
+    val labels = ArrayList<String>()
+    when {
+        days <= 35 -> for (i in 0 until days) {
+            val d = start.plusDays(i.toLong())
+            vals.add(inRange.filter { dayOf(it.startTs) == d }.sumOf { v(it) }.toFloat()); labels.add("${d.dayOfMonth}")
+        }
+        days <= 130 -> {
+            var s0 = start
+            while (!s0.isAfter(today)) {
+                val e0 = s0.plusDays(6); val a = s0
+                vals.add(inRange.filter { val d = dayOf(it.startTs); !d.isBefore(a) && !d.isAfter(e0) }.sumOf { v(it) }.toFloat())
+                labels.add("${s0.dayOfMonth}/${s0.monthValue}"); s0 = s0.plusDays(7)
+            }
+        }
+        else -> {
+            var ym = YearMonth.from(start)
+            val end = YearMonth.from(today)
+            while (!ym.isAfter(end)) {
+                val cur = ym
+                vals.add(inRange.filter { YearMonth.from(dayOf(it.startTs)) == cur }.sumOf { v(it) }.toFloat())
+                labels.add(ym.month.getDisplayName(TextStyle.SHORT, appLocale())); ym = ym.plusMonths(1)
+            }
+        }
+    }
+    val n = labels.size
+    val shown = if (n <= 7) labels.toList() else (0..5).map { labels[it * (n - 1) / 5] }
+    return vals to shown
+}
+
+@Composable
+private fun TrendCard(w: List<Workout>) {
+    var range by rememberSaveable { mutableStateOf(1) }
+    var metric by rememberSaveable { mutableStateOf(0) }
+    val today = LocalDate.now()
+    val ranges = listOf("1W", "1M", "3M", "YTD", "1Y", "ALL")
+    val metrics = listOf(tr("Menit", "Minutes"), "Km", tr("Kalori", "Calories"))
+    val (vals, labels) = remember(w, range, metric) { buckets(w, range, metric, today) }
+    ArcCard {
+        Label(tr("Tren", "Trend"))
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            metrics.forEachIndexed { i, m -> FilterChip(selected = metric == i, onClick = { metric = i }, label = { Text(m) }) }
+        }
+        Spacer(Modifier.height(12.dp))
+        LineChart(vals, labels, Modifier.fillMaxWidth().height(170.dp))
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            ranges.forEachIndexed { i, r ->
+                val sel = range == i
+                val bg by animateColorAsState(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent, tween(200), label = "rbg")
+                val fg by animateColorAsState(if (sel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, tween(200), label = "rfg")
+                Box(Modifier.clip(RoundedCornerShape(10.dp)).background(bg)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { range = i }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)) { Text(r, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- monthly / yearly summary
+@Composable
+private fun MiniStat(modifier: Modifier, label: String, value: String, cur: Double, prev: Double) {
+    Column(modifier) {
+        Muted(label, 11)
+        Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        val txt = if (prev <= 0.0) (if (cur > 0) "new" else "–") else String.format(Locale.US, "%+.0f%%", (cur - prev) / prev * 100)
+        val col = if (prev <= 0.0 || cur >= prev) MaterialTheme.colorScheme.primary else RED
+        Text(txt, fontSize = 11.sp, color = col, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun SummaryCard(data: PlanData) {
+    var mode by rememberSaveable { mutableStateOf(0) }
+    var back by rememberSaveable { mutableStateOf(0) }
+    val today = LocalDate.now()
+    val from: LocalDate; val to: LocalDate; val pFrom: LocalDate; val pTo: LocalDate; val title: String
+    if (mode == 0) {
+        val ym = YearMonth.from(today).minusMonths(back.toLong())
+        from = ym.atDay(1); to = ym.atEndOfMonth()
+        val p = ym.minusMonths(1); pFrom = p.atDay(1); pTo = p.atEndOfMonth()
+        title = ym.format(DateTimeFormatter.ofPattern("MMMM yyyy", appLocale())).replaceFirstChar { it.uppercase() }
+    } else {
+        val y = today.year - back
+        from = LocalDate.of(y, 1, 1); to = LocalDate.of(y, 12, 31); pFrom = LocalDate.of(y - 1, 1, 1); pTo = LocalDate.of(y - 1, 12, 31)
+        title = "$y"
+    }
+    val cur = Calc.stats(data.workouts, from, to)
+    val prev = Calc.stats(data.workouts, pFrom, pTo)
+    ArcCard {
+        Label(tr("Ringkasan", "Summary"))
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(tr("Bulan", "Month"), tr("Tahun", "Year")).forEachIndexed { i, l ->
+                FilterChip(selected = mode == i, onClick = { mode = i; back = 0 }, label = { Text(l) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { back++ }) { ArcIcon(Ic.BACK) }
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+            IconButton(onClick = { if (back > 0) back-- }, enabled = back > 0) { ArcIcon(Ic.BACK, modifier = Modifier.graphicsLayer { rotationZ = 180f }) }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            MiniStat(Modifier.weight(1f), tr("Sesi", "Sessions"), "${cur.sessions}", cur.sessions.toDouble(), prev.sessions.toDouble())
+            MiniStat(Modifier.weight(1f), tr("Hari aktif", "Active days"), "${cur.activeDays}", cur.activeDays.toDouble(), prev.activeDays.toDouble())
+            MiniStat(Modifier.weight(1f), tr("Menit", "Minutes"), "${cur.minutes}", cur.minutes.toDouble(), prev.minutes.toDouble())
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth()) {
+            MiniStat(Modifier.weight(1f), "Km", String.format(Locale.US, "%.1f", cur.km), cur.km, prev.km)
+            MiniStat(Modifier.weight(1f), tr("Kalori", "Calories"), String.format(Locale.US, "%.0f", cur.kcal), cur.kcal, prev.kcal)
+            MiniStat(Modifier.weight(1f), tr("Set / lompat", "Sets / jumps"), "${cur.sets} / ${cur.jumps}", (cur.sets + cur.jumps).toDouble(), (prev.sets + prev.jumps).toDouble())
+        }
+        Muted(if (mode == 0) tr("Dibanding bulan sebelumnya", "Compared with the previous month") else tr("Dibanding tahun sebelumnya (ringkasan akhir tahun)", "Compared with the previous year (year-end summary)"), 11, Modifier.padding(top = 10.dp))
+    }
+}
+
+// ---------------------------------------------------------------- skipping / height potential
+@Composable
+private fun HeightCard(jumps: Int, skipSessions: Int) {
+    val tiers = listOf(1000, 5000, 20000, 60000)
+    val names = listOf("Starter", "Building", "Strong", "Elite", "Max")
+    val tier = tiers.count { jumps >= it }
+    val from = if (tier == 0) 0 else tiers[tier - 1]
+    val to = if (tier < tiers.size) tiers[tier] else tiers.last()
+    val prog = if (tier >= tiers.size) 1f else (jumps - from).toFloat() / (to - from)
+    val hs = Prefs.bodyLog().filter { it.kind == "H" }.sortedBy { it.ts }
+    ArcCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Ic.ROPE, 56.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Label(tr("Stimulus pertumbuhan tinggi", "Height growth stimulus"))
+                Text(names[tier], fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+            Muted("$jumps ${tr("lompatan", "jumps")}", 12)
+        }
+        Spacer(Modifier.height(12.dp))
+        ArcProgress(prog)
+        if (hs.isNotEmpty()) {
+            val d = hs.last().value - hs.first().value
+            Muted("${tr("Tinggi terakhir", "Latest height")}: ${String.format(Locale.US, "%.1f", hs.last().value)} cm" +
+                if (hs.size > 1) "  (${String.format(Locale.US, "%+.1f", d)} cm ${tr("sejak catatan pertama", "since the first entry")})" else "", 12, Modifier.padding(top = 10.dp))
+        }
+        Muted(tr("Skipping memberi beban ringan pada tulang dan melatih postur, tapi tinggi akhir terutama ditentukan genetik, nutrisi, dan tidur. Ini indikator konsistensi, bukan prediksi tinggi.",
+            "Skipping gives light bone loading and trains posture, but final height is mostly set by genetics, nutrition and sleep. This is a consistency indicator, not a height prediction."), 11, Modifier.padding(top = 8.dp))
+    }
+}
+
+// ---------------------------------------------------------------- body tracking
+@Composable
+private fun NumberDialog(title: String, unit: String, onSave: (Double) -> Unit, onDismiss: () -> Unit) {
+    var v by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            OutlinedTextField(v, { v = it.filter { c -> c.isDigit() || c == '.' } }, singleLine = true, label = { Text(unit) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = { TextButton(enabled = v.toDoubleOrNull() != null, onClick = { onSave(v.toDouble()) }) { Text(tr("Simpan", "Save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Batal", "Cancel")) } }
+    )
+}
+
+@Composable
+private fun BodyScreen() {
+    var tick by remember { mutableStateOf(0) }
+    var dialog by remember { mutableStateOf<String?>(null) }
+    val log = remember(tick) { Prefs.bodyLog() }
+    val zone = java.time.ZoneId.systemDefault()
+    fun day(ts: Long) = java.time.Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
+    val ws = log.filter { it.kind == "W" }.sortedBy { it.ts }
+    val hs = log.filter { it.kind == "H" }.sortedBy { it.ts }
+
+    dialog?.let { k ->
+        if (k == "W") NumberDialog(tr("Berat badan bulan ini", "This month's weight"), "kg", { v -> if (v in 20.0..250.0) { Prefs.addBody("W", v); tick++ }; dialog = null }) { dialog = null }
+        else NumberDialog(tr("Tinggi badan tahun ini", "This year's height"), "cm", { v -> if (v in 50.0..250.0) { Prefs.addBody("H", v); tick++ }; dialog = null }) { dialog = null }
+    }
+
+    LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Box(Modifier.appear(0)) {
+                ArcCard {
+                    Label(tr("Berat badan (timbang tiap bulan)", "Weight (weigh monthly)"))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(if (ws.isEmpty()) "–" else String.format(Locale.US, "%.1f", ws.last().value), fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                        Text(" kg", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 7.dp))
+                        Spacer(Modifier.weight(1f))
+                        if (ws.size > 1) {
+                            val d = ws.last().value - ws[ws.size - 2].value
+                            Text(String.format(Locale.US, "%+.1f kg", d), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (ws.size >= 2) {
+                        Spacer(Modifier.height(10.dp))
+                        val last = ws.takeLast(12)
+                        LineChart(last.map { it.value.toFloat() }, last.map { day(it.ts).month.getDisplayName(TextStyle.SHORT, appLocale()) }.let { l -> if (l.size <= 7) l else (0..5).map { l[it * (l.size - 1) / 5] } }, Modifier.fillMaxWidth().height(150.dp))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (Prefs.dueWeight()) Muted(tr("Bulan ini belum ditimbang.", "Not weighed this month yet."), 12)
+                    ArcButton(onClick = { dialog = "W" }, shape = RoundedCornerShape(14.dp)) { Text(tr("Catat berat", "Log weight"), fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
+        item {
+            Box(Modifier.appear(1)) {
+                ArcCard {
+                    Label(tr("Tinggi badan (ukur tiap tahun)", "Height (measure yearly)"))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(if (hs.isEmpty()) "–" else String.format(Locale.US, "%.1f", hs.last().value), fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                        Text(" cm", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 7.dp))
+                        Spacer(Modifier.weight(1f))
+                        if (hs.size > 1) Text(String.format(Locale.US, "%+.1f cm", hs.last().value - hs[hs.size - 2].value), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (hs.size >= 2) {
+                        Spacer(Modifier.height(10.dp))
+                        val last = hs.takeLast(8)
+                        LineChart(last.map { it.value.toFloat() }, last.map { "${day(it.ts).year}" }.let { l -> if (l.size <= 7) l else (0..5).map { l[it * (l.size - 1) / 5] } }, Modifier.fillMaxWidth().height(150.dp))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (Prefs.dueHeight()) Muted(tr("Tahun ini belum diukur.", "Not measured this year yet."), 12)
+                    ArcButton(onClick = { dialog = "H" }, shape = RoundedCornerShape(14.dp)) { Text(tr("Catat tinggi", "Log height"), fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
+        item { Text(tr("Riwayat catatan", "Log history"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+        items(log.sortedByDescending { it.ts }) { e ->
+            ArcCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${if (e.kind == "W") tr("Berat", "Weight") else tr("Tinggi", "Height")}: ${String.format(Locale.US, "%.1f", e.value)} ${if (e.kind == "W") "kg" else "cm"}", fontWeight = FontWeight.SemiBold)
+                        Muted(day(e.ts).format(DateTimeFormatter.ofPattern("d MMM yyyy", appLocale())), 12)
+                    }
+                    TextButton(onClick = { Prefs.deleteBody(e); tick++ }) { Text(tr("Hapus", "Delete"), color = RED) }
                 }
             }
         }

@@ -83,19 +83,20 @@ private fun WorkoutCard(w: Workout, dao: ArcDao) {
     val ctx = LocalContext.current
     val date = remember(w.startTs, Prefs.lang) {
         dayOf(w.startTs).format(DateTimeFormatter.ofPattern("EEE, d MMM", appLocale())) + " • " +
-            java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(w.startTs))
+            java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).let { f -> f.format(java.util.Date(w.startTs)) + "–" + f.format(java.util.Date(w.startTs + w.durationSec * 1000)) }
     }
     ArcCard(onClick = { open = !open }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(typeIc(w.type), 44.dp); Spacer(Modifier.width(12.dp))
+            TypeBadge(w.type, 44.dp); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(typeLabel(w.type), fontWeight = FontWeight.Bold)
+                Text(workoutLabel(w), fontWeight = FontWeight.Bold)
                 Muted(date, 12)
             }
             when (w.type) {
                 "RUN", "WALK" -> Text("${fmtKm(w.distanceM)} km", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 "ARM" -> Text("${w.count} set", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                else -> Text("${w.count} ${tr("lompatan", "jumps")}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                "SKIP" -> Text("${w.count} ${tr("lompatan", "jumps")}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                else -> Text(fmtTime(w.durationSec), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
         val sub = when (w.type) {
@@ -105,15 +106,16 @@ private fun WorkoutCard(w: Workout, dao: ArcDao) {
         Muted(sub, 12, Modifier.padding(top = 8.dp))
         if (open) {
             Spacer(Modifier.height(10.dp))
-            when (w.type) {
-                "ARM" -> {
+            when {
+                w.type == "ARM" -> {
                     val sets by produceState(emptyList<ArmSet>(), w.id) { value = dao.sets(w.id) }
                     sets.forEachIndexed { i, s ->
                         Text("${i + 1}. ${s.exercise} — ${if (s.weightKg > 0) fmtKg(s.weightKg) + " kg" else tr("tanpa beban", "bodyweight")} • ${fmtTime(s.durationSec.toLong())}" + if (s.reps > 0) " • ${s.reps} reps" else "",
                             modifier = Modifier.padding(vertical = 2.dp), fontSize = 14.sp)
                     }
                 }
-                "SKIP" -> {}
+                w.type == "SKIP" -> {}
+                !(w.type == "RUN" || w.type == "WALK") -> { if (w.note.contains(" | ")) Muted(w.note.substringAfter(" | "), 13) }
                 else -> {
                     val pts by produceState(emptyList<RoutePoint>(), w.id) { value = dao.points(w.id) }
                     if (pts.size >= 2) {

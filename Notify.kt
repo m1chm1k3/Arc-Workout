@@ -21,6 +21,15 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 object Reminder {
+    fun notifyBody(app: Context, id: Int, text: String) {
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel("reminder", "Reminder", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(app, 1, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(app, "reminder").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("ARC Fit").setContentText(text).setContentIntent(open).setAutoCancel(true).build()
+        try { NotificationManagerCompat.from(app).notify(id, n) } catch (_: SecurityException) {}
+    }
+
     fun message(items: List<String>) = tr("Waktunya: ", "Time for: ") + planText(items)
 
     /** Schedules the next daily reminder from inside the app (no Google Calendar involved). */
@@ -53,11 +62,14 @@ class ReminderReceiver : BroadcastReceiver() {
                     val open = PendingIntent.getActivity(app, 1, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
                     val n = NotificationCompat.Builder(app, "reminder")
                         .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                        .setContentTitle("Arc Fit • ${pd.streak()} ${tr("hari", "day")}")
+                        .setContentTitle("ARC Fit • ${pd.streak()} ${tr("hari", "day")}")
                         .setContentText(Reminder.message(info.planned))
                         .setContentIntent(open).setAutoCancel(true).build()
                     try { NotificationManagerCompat.from(app).notify(200, n) } catch (_: SecurityException) {}
                 }
+                val today = LocalDate.now()
+                if (Prefs.dueWeight() && today.dayOfMonth <= 7) Reminder.notifyBody(app, 201, tr("Waktunya timbang berat badan bulan ini", "Time to weigh yourself this month"))
+                if (Prefs.dueHeight() && today.monthValue == 1 && today.dayOfMonth <= 7) Reminder.notifyBody(app, 202, tr("Waktunya ukur tinggi badan tahun ini", "Time to measure your height this year"))
                 Snapshot.update(app)
             } finally { pr.finish() }
         }
@@ -65,6 +77,6 @@ class ReminderReceiver : BroadcastReceiver() {
 }
 
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { Reminder.schedule(c.applicationContext) }
+    override fun onReceive(c: Context, i: Intent) { Reminder.schedule(c.applicationContext); Alarms.scheduleAll(c.applicationContext) }
 }
 

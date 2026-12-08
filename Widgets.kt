@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -61,11 +63,12 @@ object Widgets {
     }
 
     private class Pal(dark: Boolean) {
-        val bg = if (dark) 0xFF0F0F11.toInt() else 0xFFFFFFFF.toInt()
-        val border = if (dark) 0xFF2A2A2F.toInt() else 0xFFE4E4E9.toInt()
+        val bgTop = if (dark) 0xFF18181C.toInt() else 0xFFFFFFFF.toInt()
+        val bgBottom = if (dark) 0xFF0C0C0E.toInt() else 0xFFF1F1F4.toInt()
+        val border = if (dark) 0xFF2C2C32.toInt() else 0xFFE2E2E8.toInt()
         val text = if (dark) 0xFFF5F5F7.toInt() else 0xFF111114.toInt()
         val muted = if (dark) 0xFF8E8E98.toInt() else 0xFF6A6A73.toInt()
-        val track = if (dark) 0xFF26262B.toInt() else 0xFFE8E8EC.toInt()
+        val track = if (dark) 0xFF2A2A30.toInt() else 0xFFE4E4EA.toInt()
     }
 
     private fun paint(color: Int, size: Float = 0f, bold: Boolean = false, align: Paint.Align = Paint.Align.LEFT) =
@@ -74,52 +77,70 @@ object Widgets {
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
 
+    private const val PAD = 48f
+
     private fun base(p: Pal): Pair<Bitmap, Canvas> {
         val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val r = RectF(3f, 3f, W - 3f, H - 3f)
-        c.drawRoundRect(r, 52f, 52f, paint(p.bg).apply { style = Paint.Style.FILL })
-        c.drawRoundRect(r, 52f, 52f, paint(p.border).apply { style = Paint.Style.STROKE; strokeWidth = 4f })
+        c.drawRoundRect(r, 56f, 56f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            shader = LinearGradient(0f, 0f, 0f, H.toFloat(), p.bgTop, p.bgBottom, Shader.TileMode.CLAMP)
+        })
+        c.drawRoundRect(r, 56f, 56f, paint(p.border).apply { style = Paint.Style.STROKE; strokeWidth = 4f })
         return bmp to c
+    }
+
+    /** Same header on both widgets: logo + "ARC Fit" on the left, a title on the right, a divider below. */
+    private fun header(c: Canvas, p: Pal, right: String) {
+        ShareCard.drawWolf(c, PAD, 34f, 62f, ORANGE, 4.4f)
+        val arc = paint(p.text, 36f, true)
+        c.drawText("ARC ", PAD + 80f, 82f, arc)
+        c.drawText("Fit", PAD + 80f + arc.measureText("ARC "), 82f, paint(ORANGE, 36f, true))
+        c.drawText(right, W - PAD, 80f, paint(p.muted, 26f, true, Paint.Align.RIGHT).apply { letterSpacing = 0.12f })
+        c.drawLine(PAD, 116f, W - PAD, 116f, paint(p.track).apply { strokeWidth = 3f })
     }
 
     private fun drawStreak(pd: PlanData): Bitmap {
         val p = Pal(Prefs.dark)
         val (bmp, c) = base(p)
         val today = LocalDate.now()
-        ShareCard.drawWolf(c, 40f, 34f, 70f, ORANGE, 4.5f)
-        c.drawText("STREAK", 128f, 78f, paint(p.muted, 28f, true).apply { letterSpacing = 0.15f })
         val n = pd.streak(today)
-        val numP = paint(ORANGE, 84f, true, Paint.Align.RIGHT)
-        c.drawText("$n", W - 160f, 98f, numP)
-        c.drawText(tr("hari", "days"), W - 56f, 98f, paint(p.muted, 34f, false, Paint.Align.RIGHT))
+        header(c, p, "${n} ${tr("HARI STREAK", "DAY STREAK")}")
 
         val ws = today.with(DayOfWeek.MONDAY)
-        val colW = (W - 80f) / 7f
+        val colW = (W - 2 * PAD) / 7f
+        var done = 0; var planned = 0
         for (i in 0..6) {
             val d = ws.plusDays(i.toLong())
-            val cx = 40f + colW * i + colW / 2f
+            val cx = PAD + colW * i + colW / 2f
             val isToday = d == today
-            c.drawText(d.dayOfWeek.getDisplayName(TextStyle.SHORT, appLocale()).take(2), cx, 196f,
-                paint(if (isToday) ORANGE else p.muted, 28f, isToday, Paint.Align.CENTER))
-            val cy = 270f; val r = 36f
             val st = pd.info(d, today).status
+            if (st != DayStatus.REST) planned++
+            if (st == DayStatus.DONE || st == DayStatus.PARTIAL) done++
+            c.drawText(d.dayOfWeek.getDisplayName(TextStyle.SHORT, appLocale()).take(2), cx, 168f,
+                paint(if (isToday) ORANGE else p.muted, 25f, isToday, Paint.Align.CENTER))
+            val cy = 240f; val r = 34f
             val fill = paint(ORANGE).apply { style = Paint.Style.FILL }
-            val ring = { col: Int, w: Float -> paint(col).apply { style = Paint.Style.STROKE; strokeWidth = w } }
+            fun ring(col: Int, w: Float) = paint(col).apply { style = Paint.Style.STROKE; strokeWidth = w }
             when (st) {
                 DayStatus.DONE -> {
                     c.drawCircle(cx, cy, r, fill)
-                    val ck = Path().apply { moveTo(cx - 14f, cy + 1f); lineTo(cx - 4f, cy + 11f); lineTo(cx + 15f, cy - 10f) }
-                    c.drawPath(ck, paint(0xFFFFFFFF.toInt()).apply { style = Paint.Style.STROKE; strokeWidth = 7f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND })
+                    val ck = Path().apply { moveTo(cx - 13f, cy + 1f); lineTo(cx - 3f, cy + 11f); lineTo(cx + 14f, cy - 9f) }
+                    c.drawPath(ck, paint(0xFFFFFFFF.toInt()).apply { style = Paint.Style.STROKE; strokeWidth = 6.5f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND })
                 }
-                DayStatus.PARTIAL -> c.drawCircle(cx, cy, r, paint(ORANGE).apply { style = Paint.Style.FILL; alpha = 100 })
+                DayStatus.PARTIAL -> c.drawCircle(cx, cy, r, paint(ORANGE).apply { style = Paint.Style.FILL; alpha = 110 })
                 DayStatus.MISSED -> c.drawCircle(cx, cy, r - 2f, ring(RED, 5f))
                 DayStatus.EXCUSED -> c.drawCircle(cx, cy, r, paint(p.muted).apply { style = Paint.Style.FILL; alpha = 90 })
                 DayStatus.PENDING -> c.drawCircle(cx, cy, r - 2f, ring(ORANGE, 5f))
                 DayStatus.UPCOMING -> c.drawCircle(cx, cy, r - 2f, ring(p.track, 4f))
                 DayStatus.REST -> c.drawCircle(cx, cy, 6f, paint(p.muted).apply { style = Paint.Style.FILL; alpha = 130 })
             }
+            if (st != DayStatus.DONE && st != DayStatus.REST)
+                c.drawText("${d.dayOfMonth}", cx, cy + 10f, paint(if (st == DayStatus.PENDING) ORANGE else p.muted, 26f, false, Paint.Align.CENTER))
+            if (isToday) c.drawCircle(cx, cy, r + 9f, ring(ORANGE, 3f).apply { alpha = 120 })
         }
+        c.drawText("${tr("Minggu ini", "This week")}: $done / $planned", W / 2f, 326f, paint(p.muted, 26f, false, Paint.Align.CENTER))
         return bmp
     }
 
@@ -133,29 +154,34 @@ object Widgets {
         val week = perDay.sum()
         val todayN = arm.filter { dayOf(it.startTs) == today }.sumOf { it.count }
         val total = arm.sumOf { it.count }
+        header(c, p, "ARM DAY SETS")
 
-        ShareCard.drawWolf(c, 40f, 34f, 56f, ORANGE, 4.2f)
-        c.drawText("SETS", 112f, 72f, paint(p.muted, 28f, true).apply { letterSpacing = 0.15f })
-        c.drawText("$week", 44f, 214f, paint(ORANGE, 120f, true))
-        c.drawText(tr("set minggu ini", "sets this week"), 48f, 262f, paint(p.text, 30f))
-        c.drawText("${tr("Hari ini", "Today")} $todayN   •   Total $total", 48f, 314f, paint(p.muted, 28f))
+        // three equal stat blocks
+        val blocks = listOf(tr("HARI INI", "TODAY") to todayN, tr("MINGGU INI", "THIS WEEK") to week, "TOTAL" to total)
+        val bw = (W - 2 * PAD) / 3f
+        blocks.forEachIndexed { i, (label, v) ->
+            val cx = PAD + bw * i + bw / 2f
+            c.drawText("$v", cx, 196f, paint(if (i == 1) ORANGE else p.text, 66f, true, Paint.Align.CENTER))
+            c.drawText(label, cx, 232f, paint(p.muted, 22f, false, Paint.Align.CENTER).apply { letterSpacing = 0.1f })
+            if (i > 0) c.drawLine(PAD + bw * i, 150f, PAD + bw * i, 236f, paint(p.track).apply { strokeWidth = 3f })
+        }
 
-        val x0 = 430f; val x1 = W - 44f
-        val colW = (x1 - x0) / 7f
+        // seven equal bars
+        val colW = (W - 2 * PAD) / 7f
         val maxV = maxOf(perDay.maxOrNull() ?: 0, 1)
-        val top = 70f; val bottom = 270f
+        val top = 262f; val bottom = 312f
         for (i in 0..6) {
-            val cx = x0 + colW * i + colW / 2f
-            val bw = colW * 0.56f
-            c.drawRoundRect(RectF(cx - bw / 2, top, cx + bw / 2, bottom), bw / 2.5f, bw / 2.5f, paint(p.track).apply { style = Paint.Style.FILL })
+            val cx = PAD + colW * i + colW / 2f
+            val bwid = colW * 0.5f
+            c.drawRoundRect(RectF(cx - bwid / 2, top, cx + bwid / 2, bottom), bwid / 2.5f, bwid / 2.5f, paint(p.track).apply { style = Paint.Style.FILL })
             val v = perDay[i]
             if (v > 0) {
-                val h = maxOf((bottom - top) * v / maxV, bw)
-                c.drawRoundRect(RectF(cx - bw / 2, bottom - h, cx + bw / 2, bottom), bw / 2.5f, bw / 2.5f, paint(ORANGE).apply { style = Paint.Style.FILL })
+                val h = maxOf((bottom - top) * v / maxV, bwid * 0.8f)
+                c.drawRoundRect(RectF(cx - bwid / 2, bottom - h, cx + bwid / 2, bottom), bwid / 2.5f, bwid / 2.5f, paint(ORANGE).apply { style = Paint.Style.FILL })
             }
             val d = ws.plusDays(i.toLong())
-            c.drawText(d.dayOfWeek.getDisplayName(TextStyle.SHORT, appLocale()).take(1), cx, 318f,
-                paint(if (d == today) ORANGE else p.muted, 26f, d == today, Paint.Align.CENTER))
+            c.drawText(d.dayOfWeek.getDisplayName(TextStyle.SHORT, appLocale()).take(2), cx, 342f,
+                paint(if (d == today) ORANGE else p.muted, 22f, d == today, Paint.Align.CENTER))
         }
         return bmp
     }

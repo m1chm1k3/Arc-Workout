@@ -14,5 +14,6 @@ class ArcApp : Application() {
             osmdroidTileCache = File(cacheDir, "osm/tiles")
         }
         Reminder.schedule(this)
+        Alarms.scheduleAll(this)
     }
 }

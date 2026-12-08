@@ -54,7 +54,7 @@ fun ArcWorkoutApp() {
                             }, label = "tabs"
                         ) { t ->
                             when (t) {
-                                0 -> HomeScreen(data, onStart = { mode = it; tab = 1 }, onOpenDay = { selDate = it; tab = 2 })
+                                0 -> HomeScreen(data, onStart = { mode = it; tab = 1 }, onOpenDay = { selDate = it; tab = 2 }, onOpenBody = { Nav.progressSeg = 2; tab = 3 })
                                 1 -> TrainScreen(data, mode) { mode = it }
                                 2 -> CalendarScreen(data, selDate) { selDate = it }
                                 3 -> ProgressScreen(data)

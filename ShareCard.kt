@@ -58,16 +58,25 @@ object ShareCard {
                 tr("Durasi", "Duration") to fmtTime(w.durationSec),
                 tr("Kalori", "Calories") to "$kcal kkal"
             )
-            else -> listOf(
+            "SKIP" -> listOf(
                 tr("Durasi", "Duration") to fmtTime(w.durationSec),
                 tr("Lompatan", "Jumps") to "${w.count}",
+                tr("Kalori", "Calories") to "$kcal kkal"
+            )
+            else -> listOf(
+                tr("Durasi", "Duration") to fmtTime(w.durationSec),
                 tr("Kalori", "Calories") to "$kcal kkal"
             )
         }
     }
 
+    private val hm = java.text.SimpleDateFormat("HH:mm", Locale.US)
+    fun startStr(w: Workout): String = hm.format(java.util.Date(w.startTs))
+    fun endStr(w: Workout): String = hm.format(java.util.Date(w.startTs + w.durationSec * 1000))
+    fun timeLine(w: Workout): String = "${startStr(w)} – ${endStr(w)}"
+
     fun shareText(w: Workout): String =
-        "Arc Fit • ${typeLabel(w.type)} • " + summary(w).joinToString(" • ") { "${it.first} ${it.second}" } + "\nby Arc Fit"
+        "ARC Fit • ${Prefs.name} • ${workoutLabel(w)} • ${timeLine(w)} • " + summary(w).joinToString(" • ") { "${it.first} ${it.second}" } + "\nby ARC Fit"
 
     suspend fun share(ctx: Context, w: Workout) = withContext(Dispatchers.IO) {
         val dao = ArcDb.get(ctx).dao()
@@ -125,14 +134,15 @@ object ShareCard {
         })
         // header
         drawWolf(c, 60f, 50f, 86f, ORANGE, 5f)
-        txt(c, "Arc", 170f, 112f, 54f, white, true)
-        txt(c, "Fit", 266f, 112f, 54f, ORANGE, true)
+        txt(c, "ARC", 170f, 112f, 54f, white, true)
+        txt(c, "Fit", 292f, 112f, 54f, ORANGE, true)
         val date = dayOf(w.startTs).format(DateTimeFormatter.ofPattern("d MMM yyyy", appLocale()))
         txt(c, date, W - 60f, 112f, 34f, gray, false, Paint.Align.RIGHT)
-        txt(c, typeLabel(w.type).uppercase(), 60f, 230f, 72f, white, true)
+        txt(c, workoutLabel(w).uppercase(), 60f, 214f, 72f, white, true)
+        txt(c, "${Prefs.name}  •  ${timeLine(w)}", 60f, 262f, 36f, gray)
 
         // main panel
-        val panel = RectF(60f, 280f, W - 60f, 930f)
+        val panel = RectF(60f, 300f, W - 60f, 930f)
         c.drawRoundRect(panel, 44f, 44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF121215.toInt() })
         c.drawRoundRect(panel, 44f, 44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0xFF2A2A2F.toInt() })
         when (w.type) {
@@ -149,9 +159,13 @@ object ShareCard {
                 }
                 if (grouped.isEmpty()) txt(c, "${w.count} set", panel.centerX(), panel.centerY(), 90f, ORANGE, true, Paint.Align.CENTER)
             }
-            else -> {
+            "SKIP" -> {
                 txt(c, "${w.count}", panel.centerX(), panel.centerY() + 30f, 190f, ORANGE, true, Paint.Align.CENTER)
                 txt(c, tr("lompatan", "jumps"), panel.centerX(), panel.centerY() + 100f, 44f, gray, false, Paint.Align.CENTER)
+            }
+            else -> {
+                txt(c, fmtTime(w.durationSec), panel.centerX(), panel.centerY() + 30f, 150f, ORANGE, true, Paint.Align.CENTER)
+                txt(c, workoutLabel(w), panel.centerX(), panel.centerY() + 100f, 44f, gray, false, Paint.Align.CENTER)
             }
         }
 
@@ -167,7 +181,7 @@ object ShareCard {
         // footer
         c.drawLine(60f, 1200f, W - 60f, 1200f, Paint().apply { color = 0xFF2A2A2F.toInt(); strokeWidth = 3f })
         drawWolf(c, W / 2f - 160f, 1228f, 62f, ORANGE, 4f)
-        txt(c, "by Arc Fit", W / 2f - 82f, 1276f, 46f, white, true)
+        txt(c, "by ARC Fit", W / 2f - 82f, 1276f, 46f, white, true)
         return bmp
     }
 
@@ -214,7 +228,13 @@ fun SummaryDialog(w: Workout, onClose: () -> Unit) {
         title = { Text(tr("Sesi selesai", "Session complete"), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(typeLabel(w.type), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text(workoutLabel(w), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                listOf(tr("Mulai", "Start") to ShareCard.startStr(w), tr("Selesai", "Finish") to ShareCard.endStr(w)).forEach { (k, v) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Muted(k, 14, Modifier.weight(1f))
+                        Text(v, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
                 ShareCard.summary(w).forEach { (k, v) ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Muted(k, 14, Modifier.weight(1f))
