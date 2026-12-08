@@ -1,0 +1,154 @@
+package com.michael.arcworkout
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+
+@Composable
+fun CalendarScreen(data: PlanData, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
+    val ctx = LocalContext.current
+    val dao = remember { ArcDb.get(ctx).dao() }
+    val scope = rememberCoroutineScope()
+    val today = LocalDate.now()
+    var ym by remember { mutableStateOf(YearMonth.from(selected)) }
+    LaunchedEffect(selected) { ym = YearMonth.from(selected) }
+    val minYm = YearMonth.from(Prefs.start)
+    val maxYm = YearMonth.from(today).plusMonths(12)
+    val info = data.info(selected, today)
+
+    Column {
+        ScreenTitle(tr("Kalender", "Calendar"))
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item {
+                ArcCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { if (ym > minYm) ym = ym.minusMonths(1) }, enabled = ym > minYm) { Text("‹", fontSize = 24.sp) }
+                        Text(ym.format(DateTimeFormatter.ofPattern("MMMM yyyy", appLocale())).replaceFirstChar { it.uppercase() },
+                            fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        TextButton(onClick = { if (ym < maxYm) ym = ym.plusMonths(1) }, enabled = ym < maxYm) { Text("›", fontSize = 24.sp) }
+                    }
+                    Row {
+                        DayOfWeek.entries.forEach { d ->
+                            Text(d.getDisplayName(TextStyle.SHORT, appLocale()).take(2), fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                    val offset = ym.atDay(1).dayOfWeek.value - 1
+                    val len = ym.lengthOfMonth()
+                    var r = 0
+                    while (r * 7 - offset + 1 <= len) {
+                        Row {
+                            for (c in 0 until 7) {
+                                val n = r * 7 + c - offset + 1
+                                if (n in 1..len) {
+                                    val date = ym.atDay(n)
+                                    DayCell(date, data.info(date, today), date == selected, date == today) { onSelect(date) }
+                                } else Spacer(Modifier.weight(1f).aspectRatio(1f))
+                            }
+                        }
+                        r++
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Muted("🟠 ${tr("selesai", "done")}   🔴 ${tr("terlewat", "missed")}   ⚪ ${tr("beralasan", "excused")}   ◌ ${tr("rencana", "planned")}", 11)
+                }
+            }
+            item {
+                ArcCard {
+                    Text(selected.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", appLocale())), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(statusText(info.status), color = statusColor(info.status), fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    Muted(tr("Rencana hari ini (ketuk untuk ubah)", "Plan for this day (tap to change)"), 12)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        ALL_TYPES.forEach { t ->
+                            FilterChip(selected = info.planned.contains(t), onClick = {
+                                val new = ALL_TYPES.filter { x -> if (x == t) !info.planned.contains(t) else info.planned.contains(x) }
+                                scope.launch(Dispatchers.IO) {
+                                    if (new == Prefs.weekly(selected.dayOfWeek)) dao.delOverride(selected.toString())
+                                    else dao.upsertOverride(DayOverride(selected.toString(), new.joinToString(",")))
+                                    Snapshot.update(ctx.applicationContext)
+                                }
+                            }, label = { Text(typeEmoji(t)) })
+                        }
+                    }
+                    if (info.planned.isNotEmpty()) Muted(planText(info.planned), 13, Modifier.padding(top = 4.dp))
+                    if (info.done.isNotEmpty()) Text("✅ " + planText(info.done.toList()), modifier = Modifier.padding(top = 6.dp))
+                    if (info.planned.isNotEmpty() && !selected.isBefore(today))
+                        Muted("🔔 ${String.format("%02d:%02d", Prefs.reminderHour, Prefs.reminderMin)} — ${Reminder.message(info.planned)}", 13, Modifier.padding(top = 8.dp))
+                    Spacer(Modifier.height(12.dp))
+                    var note by remember(selected, info.note) { mutableStateOf(info.note ?: "") }
+                    val needs = info.status == DayStatus.MISSED
+                    OutlinedTextField(note, { note = it }, modifier = Modifier.fillMaxWidth(), minLines = 2,
+                        label = { Text(if (needs) tr("Alasan wajib diisi", "Reason required") else tr("Catatan / alasan", "Note / reason")) },
+                        isError = needs)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            if (note.isBlank()) dao.delNote(selected.toString()) else dao.upsertNote(DayNote(selected.toString(), note.trim()))
+                            Snapshot.update(ctx.applicationContext)
+                        }
+                    }, shape = RoundedCornerShape(14.dp)) { Text(tr("Simpan catatan", "Save note")) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.DayCell(date: LocalDate, info: DayInfo, selected: Boolean, isToday: Boolean, onClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onBg = MaterialTheme.colorScheme.onBackground
+    val bg = when (info.status) {
+        DayStatus.DONE -> primary
+        DayStatus.PARTIAL -> primary.copy(alpha = .35f)
+        DayStatus.MISSED -> RED.copy(alpha = .30f)
+        DayStatus.EXCUSED -> Color.Gray.copy(alpha = .30f)
+        else -> Color.Transparent
+    }
+    var m = Modifier.weight(1f).aspectRatio(1f).padding(3.dp).clip(CircleShape).background(bg)
+    if (info.status == DayStatus.UPCOMING || info.status == DayStatus.PENDING) m = m.border(1.dp, primary.copy(alpha = .7f), CircleShape)
+    if (selected) m = m.border(2.dp, onBg, CircleShape) else if (isToday) m = m.border(2.dp, primary, CircleShape)
+    Box(m.clickable { onClick() }, contentAlignment = Alignment.Center) {
+        Text("${date.dayOfMonth}", fontSize = 13.sp, fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+            color = if (info.status == DayStatus.DONE) Color.White else onBg)
+    }
+}
+
+@Composable
+private fun statusColor(s: DayStatus): Color = when (s) {
+    DayStatus.DONE, DayStatus.PARTIAL, DayStatus.PENDING, DayStatus.UPCOMING -> MaterialTheme.colorScheme.primary
+    DayStatus.MISSED -> RED
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+private fun statusText(s: DayStatus) = when (s) {
+    DayStatus.UPCOMING -> tr("Akan datang", "Upcoming")
+    DayStatus.REST -> tr("Istirahat", "Rest")
+    DayStatus.DONE -> tr("Selesai ✅", "Done ✅")
+    DayStatus.PARTIAL -> tr("Sebagian selesai", "Partly done")
+    DayStatus.PENDING -> tr("Belum dikerjakan hari ini", "Not done yet today")
+    DayStatus.EXCUSED -> tr("Tidak dikerjakan (ada alasan)", "Skipped (with reason)")
+    DayStatus.MISSED -> tr("Terlewat — tulis alasannya", "Missed — write the reason")
+}

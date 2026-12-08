@@ -1,0 +1,95 @@
+package com.michael.arcworkout
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+val ALL_TYPES = listOf("RUN", "WALK", "ARM", "SKIP")
+
+fun typeEmoji(t: String) = when (t) { "RUN" -> "🏃"; "WALK" -> "🚶"; "ARM" -> "💪"; else -> "🪢" }
+fun typeLabel(t: String) = when (t) {
+    "RUN" -> tr("Lari", "Run"); "WALK" -> tr("Jalan", "Walk"); "ARM" -> "Arm day"; else -> "Skipping"
+}
+fun planText(items: List<String>) = items.joinToString(" + ") { typeLabel(it) }
+
+enum class DayStatus { UPCOMING, REST, DONE, PARTIAL, PENDING, EXCUSED, MISSED }
+data class DayInfo(val date: LocalDate, val planned: List<String>, val done: Set<String>, val note: String?, val status: DayStatus)
+
+fun dayOf(ts: Long): LocalDate = Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).toLocalDate()
+
+class PlanData(val workouts: List<Workout>, val notes: Map<String, String>, val overrides: Map<String, String>) {
+    private val doneByDay: Map<String, Set<String>> =
+        workouts.groupBy { dayOf(it.startTs).toString() }.mapValues { e -> e.value.map { it.type }.toSet() }
+
+    fun planned(d: LocalDate): List<String> {
+        val o = overrides[d.toString()]
+        return if (o != null) (if (o.isBlank()) emptyList() else o.split(",")) else Prefs.weekly(d.dayOfWeek)
+    }
+
+    fun info(d: LocalDate, today: LocalDate = LocalDate.now()): DayInfo {
+        val p = planned(d)
+        val done = doneByDay[d.toString()] ?: emptySet()
+        val note = notes[d.toString()]
+        val st = when {
+            d.isAfter(today) -> if (p.isEmpty()) DayStatus.REST else DayStatus.UPCOMING
+            done.isNotEmpty() -> if (p.isEmpty() || done.containsAll(p)) DayStatus.DONE else DayStatus.PARTIAL
+            p.isEmpty() -> DayStatus.REST
+            note != null -> DayStatus.EXCUSED
+            d == today -> DayStatus.PENDING
+            d.isBefore(Prefs.start) -> DayStatus.REST
+            else -> DayStatus.MISSED
+        }
+        return DayInfo(d, p, done, note, st)
+    }
+
+    /** Streak: DONE/PARTIAL days count, rest and excused days (with a reason note) pause it, a missed day breaks it. */
+    fun streak(today: LocalDate = LocalDate.now()): Int {
+        var s = 0
+        var d = today
+        val start = Prefs.start
+        while (!d.isBefore(start)) {
+            when (info(d, today).status) {
+                DayStatus.DONE, DayStatus.PARTIAL -> s++
+                DayStatus.MISSED -> return s
+                else -> {}
+            }
+            d = d.minusDays(1)
+        }
+        return s
+    }
+}
+
+@Composable
+fun rememberPlanData(): PlanData {
+    val dao = ArcDb.get(LocalContext.current).dao()
+    val w by dao.workoutsFlow().collectAsState(emptyList<Workout>())
+    val n by dao.notesFlow().collectAsState(emptyList<DayNote>())
+    val o by dao.overridesFlow().collectAsState(emptyList<DayOverride>())
+    return remember(w, n, o) { PlanData(w, n.associate { it.day to it.note }, o.associate { it.day to it.items }) }
+}
+
+/** Keeps the home-screen widget fresh. */
+object Snapshot {
+    fun launch(c: Context) {
+        val app = c.applicationContext
+        Tracker.appScope.launch { update(app) }
+    }
+
+    suspend fun update(c: Context) {
+        val dao = ArcDb.get(c).dao()
+        val pd = PlanData(dao.allWorkouts(), dao.allNotes().associate { it.day to it.note }, dao.allOverrides().associate { it.day to it.items })
+        val info = pd.info(LocalDate.now())
+        val label = if (info.planned.isEmpty()) tr("Hari istirahat 😌", "Rest day 😌")
+        else (if (info.status == DayStatus.DONE) "✅ " else "") + planText(info.planned)
+        c.getSharedPreferences("widget", Context.MODE_PRIVATE).edit()
+            .putInt("streak", pd.streak()).putString("today", label).putInt("steps", StepTracker.today.value).apply()
+        WorkoutWidget.refresh(c)
+    }
+}

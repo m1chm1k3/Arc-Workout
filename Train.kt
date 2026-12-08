@@ -1,0 +1,312 @@
+package com.michael.arcworkout
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+
+@Composable
+fun TrainScreen(data: PlanData, mode: String?, setMode: (String?) -> Unit) {
+    BackHandler(mode != null) { setMode(null) }
+    when (mode) {
+        "RUN", "WALK" -> LiveScreen(mode ?: "RUN") { setMode(null) }
+        "ARM" -> ArmScreen { setMode(null) }
+        "SKIP" -> SkipScreen { setMode(null) }
+        else -> {
+            val info = data.info(LocalDate.now())
+            Column {
+                ScreenTitle(tr("Latihan", "Train"))
+                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ALL_TYPES.forEach { t ->
+                        ArcCard(onClick = { setMode(t) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(typeEmoji(t), fontSize = 34.sp)
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(typeLabel(t), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                    Muted(when (t) {
+                                        "RUN" -> tr("GPS, jarak, pace, langkah, rute", "GPS, distance, pace, steps, route")
+                                        "WALK" -> tr("GPS, jarak, langkah, rute", "GPS, distance, steps, route")
+                                        "ARM" -> tr("Dumbbell: timer per set & istirahat", "Dumbbells: set timer & rest")
+                                        else -> tr("Timer + jumlah lompatan", "Timer + jump count")
+                                    })
+                                }
+                                if (info.planned.contains(t)) Text(if (info.done.contains(t)) "✅" else "●", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------- Run / Walk ----------------
+@Composable
+private fun LiveScreen(initial: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val st by Tracker.state.collectAsState()
+    var type by remember { mutableStateOf(initial) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r[Manifest.permission.ACCESS_FINE_LOCATION] == true) { StepTracker.start(ctx); TrackingService.start(ctx, type) }
+    }
+    val hasLoc = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val accent = MaterialTheme.colorScheme.primary
+    val shownType = if (st.active) st.type else type
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle("${typeEmoji(shownType)} ${typeLabel(shownType)}", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!st.active) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("RUN", "WALK").forEach { k -> FilterChip(selected = type == k, onClick = { type = k }, label = { Text("${typeEmoji(k)} ${typeLabel(k)}") }) }
+            }
+            ArcCard {
+                Muted(tr("DURASI", "DURATION"), 11)
+                Text(fmtTime(st.elapsedSec), fontSize = 56.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatTile(Modifier.weight(1f), tr("Jarak", "Distance"), fmtKm(st.distanceM), "km")
+                StatTile(Modifier.weight(1f), "Pace", fmtPace(st.distanceM, st.elapsedSec), "/km")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatTile(Modifier.weight(1f), tr("Langkah", "Steps"), "${st.steps}")
+                StatTile(Modifier.weight(1f), tr("Kecepatan", "Speed"), String.format(Locale.US, "%.1f", st.speedMs * 3.6f), "km/h")
+            }
+            RouteCanvas(st.points, accent, Modifier.fillMaxWidth().height(200.dp))
+            if (!hasLoc && !st.active) Muted(tr("Izinkan akses lokasi dan nyalakan GPS untuk merekam rute.", "Allow location access and turn GPS on to record the route."), 12)
+            Button(
+                onClick = {
+                    if (st.active) TrackingService.stop(ctx)
+                    else if (hasLoc) TrackingService.start(ctx, type)
+                    else launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+                        Manifest.permission.ACTIVITY_RECOGNITION, Manifest.permission.POST_NOTIFICATIONS))
+                },
+                modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(18.dp),
+                colors = if (st.active) ButtonDefaults.buttonColors(containerColor = RED) else ButtonDefaults.buttonColors()
+            ) { Text(if (st.active) tr("SELESAI", "FINISH") else tr("MULAI", "START"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+fun RouteCanvas(pts: List<Pair<Double, Double>>, color: Color, modifier: Modifier) {
+    val bg = MaterialTheme.colorScheme.surfaceVariant
+    val dot = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(modifier.clip(RoundedCornerShape(22.dp)).background(bg)) { drawRoute(pts, color, dot) }
+}
+
+private fun DrawScope.drawRoute(pts: List<Pair<Double, Double>>, color: Color, dot: Color) {
+    if (pts.size < 2) return
+    val k = cos(Math.toRadians(pts.map { it.first }.average()))
+    val xs = pts.map { it.second * k }; val ys = pts.map { -it.first }
+    val minX = xs.min(); val minY = ys.min()
+    val w = max(xs.max() - minX, 1e-9); val h = max(ys.max() - minY, 1e-9)
+    val pad = 28f
+    val scale = min((size.width - 2 * pad) / w, (size.height - 2 * pad) / h).toFloat()
+    val ox = (size.width - (w * scale).toFloat()) / 2f; val oy = (size.height - (h * scale).toFloat()) / 2f
+    fun pt(i: Int) = Offset(ox + ((xs[i] - minX) * scale).toFloat(), oy + ((ys[i] - minY) * scale).toFloat())
+    val path = Path().apply { moveTo(pt(0).x, pt(0).y); for (i in 1 until pts.size) lineTo(pt(i).x, pt(i).y) }
+    drawPath(path, color, style = Stroke(width = 9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawCircle(dot, 9f, pt(0)); drawCircle(color, 14f, pt(pts.size - 1))
+}
+
+// ---------------- Arm day ----------------
+private data class SetRow(val exercise: String, val kg: Double, val reps: Int, val sec: Int)
+
+private fun vibrate(c: Context) {
+    val v = c.getSystemService(Vibrator::class.java)
+    v?.vibrate(VibrationEffect.createOneShot(600, VibrationEffect.DEFAULT_AMPLITUDE))
+}
+
+@Composable
+private fun KeepScreenOn() {
+    val view = LocalView.current
+    DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+}
+
+@Composable
+private fun ArmScreen(onBack: () -> Unit) {
+    KeepScreenOn()
+    val ctx = LocalContext.current
+    val dao = remember { ArcDb.get(ctx).dao() }
+    val scope = rememberCoroutineScope()
+    val exercises = remember {
+        mutableStateListOf("Bicep Curl", "Hammer Curl", "Concentration Curl", "Reverse Curl", "Overhead Triceps Extension",
+            "Triceps Kickback", "Shoulder Press", "Lateral Raise", "Front Raise", "Wrist Curl")
+    }
+    val weights = remember { Prefs.dumbbellList() }
+    var ex by remember { mutableStateOf(exercises[0]) }
+    var kg by remember { mutableDoubleStateOf(weights.first()) }
+    var reps by remember { mutableStateOf("") }
+    var custom by remember { mutableStateOf("") }
+    val sets = remember { mutableStateListOf<SetRow>() }
+    var sessionStart by remember { mutableLongStateOf(0L) }
+    var running by remember { mutableStateOf(false) }
+    var setStart by remember { mutableLongStateOf(0L) }
+    var setSec by remember { mutableIntStateOf(0) }
+    var restEnd by remember { mutableLongStateOf(0L) }
+    var rest by remember { mutableIntStateOf(0) }
+    var saved by remember { mutableStateOf(false) }
+
+    LaunchedEffect(running) { while (running) { setSec = ((System.currentTimeMillis() - setStart) / 1000).toInt(); delay(250) } }
+    LaunchedEffect(restEnd) {
+        while (System.currentTimeMillis() < restEnd) { rest = ((restEnd - System.currentTimeMillis() + 999) / 1000).toInt(); delay(250) }
+        rest = 0
+        if (restEnd > 0) vibrate(ctx)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle("💪 Arm day", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ArcCard {
+                Muted(if (rest > 0) tr("ISTIRAHAT", "REST") else tr("TIMER SET", "SET TIMER"), 11)
+                Text(fmtTime(if (rest > 0) rest.toLong() else setSec.toLong()), fontSize = 56.sp, fontWeight = FontWeight.Bold,
+                    color = if (rest > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                Muted("${ex} • ${fmtKg(kg)} kg • ${tr("set ke", "set")} ${sets.size + 1}")
+            }
+            Muted(tr("Latihan", "Exercise"), 12)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(exercises.toList()) { e -> FilterChip(selected = ex == e, onClick = { ex = e }, label = { Text(e) }) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(custom, { custom = it }, singleLine = true, label = { Text(tr("Latihan lain", "Other exercise")) }, modifier = Modifier.weight(1f))
+                Button(onClick = { if (custom.isNotBlank()) { exercises.add(custom.trim()); ex = custom.trim(); custom = "" } }, shape = RoundedCornerShape(12.dp)) { Text("+") }
+            }
+            Muted(tr("Beban dumbbell (kg)", "Dumbbell weight (kg)"), 12)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(weights) { w -> FilterChip(selected = kg == w, onClick = { kg = w }, label = { Text(fmtKg(w)) }) }
+            }
+            OutlinedTextField(reps, { reps = it.filter(Char::isDigit) }, singleLine = true, label = { Text(tr("Reps (opsional)", "Reps (optional)")) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            Button(
+                onClick = {
+                    val now = System.currentTimeMillis()
+                    if (!running) {
+                        if (sessionStart == 0L) sessionStart = now
+                        saved = false; setStart = now; setSec = 0; running = true; restEnd = 0L
+                    } else {
+                        sets.add(SetRow(ex, kg, reps.toIntOrNull() ?: 0, setSec))
+                        running = false; reps = ""
+                        restEnd = System.currentTimeMillis() + Prefs.restSec * 1000L
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(18.dp),
+                colors = if (running) ButtonDefaults.buttonColors(containerColor = RED) else ButtonDefaults.buttonColors()
+            ) { Text(if (running) tr("SELESAI SET", "FINISH SET") else tr("MULAI SET", "START SET"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            if (rest > 0) TextButton(onClick = { restEnd = 0L }) { Text(tr("Lewati istirahat", "Skip rest")) }
+
+            sets.reversed().forEachIndexed { i, s ->
+                ArcCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${tr("Set", "Set")} ${sets.size - i} • ${s.exercise}", fontWeight = FontWeight.SemiBold)
+                            Muted("${fmtKg(s.kg)} kg • ${fmtTime(s.sec.toLong())}" + if (s.reps > 0) " • ${s.reps} reps" else "")
+                        }
+                    }
+                }
+            }
+            if (saved) Text(tr("Sesi tersimpan ✅", "Session saved ✅"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            if (sets.isNotEmpty() && !running) Button(
+                onClick = {
+                    val snap = sets.toList(); val start = sessionStart
+                    val dur = (System.currentTimeMillis() - start) / 1000
+                    sets.clear(); sessionStart = 0L; restEnd = 0L; saved = true
+                    scope.launch(Dispatchers.IO) {
+                        val id = dao.insertWorkout(Workout(type = "ARM", startTs = start, durationSec = dur, count = snap.size))
+                        dao.insertSets(snap.map { ArmSet(workoutId = id, exercise = it.exercise, weightKg = it.kg, reps = it.reps, durationSec = it.sec) })
+                        Snapshot.update(ctx.applicationContext)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)
+            ) { Text(tr("Simpan sesi", "Save session"), fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+// ---------------- Skipping ----------------
+@Composable
+private fun SkipScreen(onBack: () -> Unit) {
+    KeepScreenOn()
+    val ctx = LocalContext.current
+    val dao = remember { ArcDb.get(ctx).dao() }
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var startMs by remember { mutableLongStateOf(0L) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var stopped by remember { mutableStateOf(false) }
+    var jumps by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(false) }
+    LaunchedEffect(running) { while (running) { elapsed = (System.currentTimeMillis() - startMs) / 1000; delay(250) } }
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle("🪢 Skipping", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ArcCard {
+                Muted(tr("DURASI", "DURATION"), 11)
+                Text(fmtTime(elapsed), fontSize = 64.sp, fontWeight = FontWeight.Bold)
+            }
+            if (stopped) {
+                OutlinedTextField(jumps, { jumps = it.filter(Char::isDigit) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    label = { Text(tr("Jumlah lompatan", "Jump count")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Button(onClick = {
+                    val dur = elapsed; val s = startMs; val n = jumps.toIntOrNull() ?: 0
+                    stopped = false; elapsed = 0; jumps = ""; saved = true
+                    scope.launch(Dispatchers.IO) {
+                        dao.insertWorkout(Workout(type = "SKIP", startTs = s, durationSec = dur, count = n))
+                        Snapshot.update(ctx.applicationContext)
+                    }
+                }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) { Text(tr("Simpan", "Save"), fontWeight = FontWeight.Bold) }
+            } else Button(
+                onClick = {
+                    if (!running) { startMs = System.currentTimeMillis(); elapsed = 0; saved = false; running = true }
+                    else { running = false; stopped = true }
+                },
+                modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(18.dp),
+                colors = if (running) ButtonDefaults.buttonColors(containerColor = RED) else ButtonDefaults.buttonColors()
+            ) { Text(if (running) tr("SELESAI", "FINISH") else tr("MULAI", "START"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            if (saved) Text(tr("Tersimpan ✅", "Saved ✅"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        }
+    }
+}

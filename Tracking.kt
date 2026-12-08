@@ -1,0 +1,168 @@
+package com.michael.arcworkout
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import java.time.LocalDate
+
+data class TrackState(
+    val active: Boolean = false,
+    val type: String = "RUN",
+    val startTs: Long = 0,
+    val elapsedSec: Long = 0,
+    val distanceM: Double = 0.0,
+    val steps: Int = 0,
+    val speedMs: Float = 0f,
+    val points: List<Pair<Double, Double>> = emptyList()
+)
+
+object Tracker {
+    val state = MutableStateFlow(TrackState())
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+}
+
+/** Daily step counter from the phone's step sensor. */
+object StepTracker : SensorEventListener {
+    val today = MutableStateFlow(0)
+    private var ctx: Context? = null
+    private var lastWrite = 0L
+
+    fun start(c: Context) {
+        if (ctx != null) return
+        ctx = c.applicationContext
+        val sp = ctx!!.getSharedPreferences("steps", Context.MODE_PRIVATE)
+        if (sp.getString("day", "") == LocalDate.now().toString()) today.value = sp.getInt("last", 0)
+        val sm = ctx!!.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
+    }
+
+    override fun onSensorChanged(e: SensorEvent) {
+        val c = ctx ?: return
+        val sp = c.getSharedPreferences("steps", Context.MODE_PRIVATE)
+        val total = e.values[0].toInt()
+        val day = LocalDate.now().toString()
+        var base = sp.getInt("base", total)
+        var carry = sp.getInt("carry", 0)
+        if (sp.getString("day", "") != day) { base = total; carry = 0 }
+        else if (total < base) { carry = sp.getInt("last", 0); base = 0 } // phone rebooted
+        val steps = carry + (total - base)
+        sp.edit().putString("day", day).putInt("base", base).putInt("carry", carry).putInt("last", steps).apply()
+        today.value = steps
+        val now = System.currentTimeMillis()
+        if (now - lastWrite > 15_000) {
+            lastWrite = now
+            Tracker.appScope.launch { ArcDb.get(c).dao().upsertStepDay(StepDay(day, steps)) }
+        }
+    }
+    override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+}
+
+class TrackingService : Service(), LocationListener, SensorEventListener {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var ticker: Job? = null
+    private var last: Location? = null
+    private var stepBase = -1f
+    private val times = ArrayList<Long>()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "STOP") finish() else begin(intent?.getStringExtra("type") ?: "RUN")
+        return START_NOT_STICKY
+    }
+
+    private fun begin(type: String) {
+        if (Tracker.state.value.active) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel("track", "Tracking", NotificationManager.IMPORTANCE_LOW))
+        val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(this, "track")
+            .setContentTitle("Arc Workout")
+            .setContentText(tr("Merekam rute dan langkah…", "Recording route and steps…"))
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setOngoing(true).setContentIntent(pi).build()
+        ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+
+        Tracker.state.value = TrackState(active = true, type = type, startTs = System.currentTimeMillis())
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 3f, this, Looper.getMainLooper())
+        } catch (e: SecurityException) { Tracker.state.value = TrackState(); stopSelf(); return }
+        val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        ticker = scope.launch {
+            while (isActive) {
+                delay(1000)
+                Tracker.state.update { it.copy(elapsedSec = (System.currentTimeMillis() - it.startTs) / 1000) }
+            }
+        }
+    }
+
+    private fun finish() {
+        release()
+        val s = Tracker.state.value
+        val pts = s.points.toList(); val ts = ArrayList(times)
+        Tracker.state.value = TrackState()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        if (s.active && s.elapsedSec >= 10) {
+            val app = applicationContext
+            val dao = ArcDb.get(app).dao()
+            Tracker.appScope.launch {
+                val id = dao.insertWorkout(Workout(type = s.type, startTs = s.startTs, durationSec = s.elapsedSec, distanceM = s.distanceM, steps = s.steps))
+                dao.insertPoints(pts.mapIndexed { i, p -> RoutePoint(workoutId = id, lat = p.first, lon = p.second, ts = ts.getOrElse(i) { s.startTs }) })
+                Snapshot.update(app)
+            }
+        }
+    }
+
+    private fun release() {
+        ticker?.cancel()
+        try { (getSystemService(Context.LOCATION_SERVICE) as LocationManager).removeUpdates(this) } catch (_: Exception) {}
+        (getSystemService(Context.SENSOR_SERVICE) as SensorManager).unregisterListener(this)
+    }
+
+    override fun onLocationChanged(loc: Location) {
+        if (loc.accuracy > 35f) return
+        val prev = last
+        var d = 0.0
+        if (prev != null) { d = prev.distanceTo(loc).toDouble(); if (d < 2.0) return }
+        last = loc
+        times.add(System.currentTimeMillis())
+        Tracker.state.update { it.copy(distanceM = it.distanceM + d, speedMs = loc.speed, points = it.points + (loc.latitude to loc.longitude)) }
+    }
+
+    override fun onSensorChanged(e: SensorEvent) {
+        val v = e.values[0]
+        if (stepBase < 0) stepBase = v
+        Tracker.state.update { it.copy(steps = (v - stepBase).toInt()) }
+    }
+    override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+    @Deprecated("legacy") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+    override fun onProviderEnabled(p: String) {}
+    override fun onProviderDisabled(p: String) {}
+    override fun onDestroy() { release(); scope.cancel(); super.onDestroy() }
+
+    companion object {
+        fun start(c: Context, type: String) =
+            ContextCompat.startForegroundService(c, Intent(c, TrackingService::class.java).putExtra("type", type))
+        fun stop(c: Context) { c.startService(Intent(c, TrackingService::class.java).setAction("STOP")) }
+    }
+}
