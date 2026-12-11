@@ -83,7 +83,8 @@ private fun WorkoutCard(w: Workout, dao: ArcDao) {
     val ctx = LocalContext.current
     val date = remember(w.startTs, Prefs.lang) {
         dayOf(w.startTs).format(DateTimeFormatter.ofPattern("EEE, d MMM", appLocale())) + " • " +
-            java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).let { f -> f.format(java.util.Date(w.startTs)) + "–" + f.format(java.util.Date(w.startTs + w.durationSec * 1000)) }
+            java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).let { f -> f.format(java.util.Date(w.startTs)) + "–" + f.format(java.util.Date(w.startTs + w.durationSec * 1000)) } +
+            (if (isManual(w)) " • " + tr("manual", "manual") else "")
     }
     ArcCard(onClick = { open = !open }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -115,7 +116,7 @@ private fun WorkoutCard(w: Workout, dao: ArcDao) {
                     }
                 }
                 w.type == "SKIP" -> {}
-                !(w.type == "RUN" || w.type == "WALK") -> { if (w.note.contains(" | ")) Muted(w.note.substringAfter(" | "), 13) }
+                !(w.type == "RUN" || w.type == "WALK") -> { if (cleanNote(w).contains(" | ")) Muted(cleanNote(w).substringAfter(" | "), 13) }
                 else -> {
                     val pts by produceState(emptyList<RoutePoint>(), w.id) { value = dao.points(w.id) }
                     if (pts.size >= 2) {
@@ -126,7 +127,7 @@ private fun WorkoutCard(w: Workout, dao: ArcDao) {
                             Text("Split", fontWeight = FontWeight.SemiBold)
                             sp.forEachIndexed { i, s -> Text("Km ${i + 1}  —  ${fmtPaceSec(s)} /km", fontSize = 14.sp, modifier = Modifier.padding(vertical = 1.dp)) }
                         }
-                    } else Muted(tr("Tidak ada data rute.", "No route data."), 12)
+                    } else Muted(if (isManual(w)) tr("Dicatat manual (tanpa rute GPS).", "Logged manually (no GPS route).") else tr("Tidak ada data rute.", "No route data."), 12)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

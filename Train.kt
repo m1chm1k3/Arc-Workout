@@ -84,6 +84,7 @@ fun TrainScreen(data: PlanData, mode: String?, setMode: (String?) -> Unit) {
             m == "RUN" || m == "WALK" -> LiveScreen(m ?: "RUN", { setMode(null) })
             m == "ARM" -> ArmScreen { setMode(null) }
             m == "SKIP" -> SkipScreen { setMode(null) }
+            m == "MANUAL" -> ManualLogScreen { setMode(null) }
             custom != null -> CustomScreen(custom) { setMode(null) }
             else -> TrainMenu(data, setMode)
         }
@@ -191,6 +192,16 @@ private fun TrainMenu(data: PlanData, setMode: (String?) -> Unit) {
                     onFav = { Prefs.toggleFavCustom(c.id); selectedId = null; tick++ },
                     onDelete = { confirmDelete = c }
                 )
+            }
+            ArcCard(onClick = { setMode("MANUAL") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(Ic.CLOCK, 52.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text(tr("Catat manual (tanpa HP)", "Manual log (no phone)"), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Muted(tr("Isi setelah olahraga. Tetap masuk streak & pencapaian.", "Fill it in afterwards. Still counts for streak & achievements."))
+                    }
+                }
             }
             ArcCard(onClick = { adding = true }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

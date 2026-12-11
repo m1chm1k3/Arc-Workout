@@ -39,7 +39,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
 @Composable
-fun CalendarScreen(data: PlanData, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
+fun CalendarScreen(data: PlanData, selected: LocalDate, onManual: (LocalDate) -> Unit, onSelect: (LocalDate) -> Unit) {
     val ctx = LocalContext.current
     val dao = remember { ArcDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
@@ -132,6 +132,12 @@ fun CalendarScreen(data: PlanData, selected: LocalDate, onSelect: (LocalDate) ->
                             Snapshot.update(ctx.applicationContext)
                         }
                     }) { Text(tr("Simpan catatan", "Save note"), fontWeight = FontWeight.SemiBold) }
+                    if (!selected.isAfter(today)) {
+                        Spacer(Modifier.height(8.dp))
+                        androidx.compose.material3.OutlinedButton(onClick = { onManual(selected) }, shape = RoundedCornerShape(14.dp)) {
+                            Text(tr("Catat olahraga manual untuk hari ini", "Log a workout manually for this day"))
+                        }
+                    }
                 }
             }
         }

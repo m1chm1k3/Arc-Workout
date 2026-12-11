@@ -60,7 +60,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-object Nav { var progressSeg by mutableStateOf(0) }
+object Nav {
+    var progressSeg by mutableStateOf(0)
+    var manualDate by mutableStateOf<LocalDate?>(null)
+}
 
 private data class Badge(val ic: Ic, val title: String, val desc: String, val value: Double, val target: Double)
 

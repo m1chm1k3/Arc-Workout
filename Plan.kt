@@ -19,7 +19,7 @@ fun typeLabel(t: String) = when (t) {
     else -> Prefs.customs().firstOrNull { "X${it.id}" == t }?.name ?: tr("Lainnya", "Other")
 }
 fun workoutLabel(w: Workout): String =
-    if (w.type.startsWith("X")) (Prefs.customs().firstOrNull { "X${it.id}" == w.type }?.name ?: w.note.substringBefore(" | ").ifBlank { tr("Lainnya", "Other") })
+    if (w.type.startsWith("X")) (Prefs.customs().firstOrNull { "X${it.id}" == w.type }?.name ?: cleanNote(w).substringBefore(" | ").ifBlank { tr("Lainnya", "Other") })
     else typeLabel(w.type)
 fun planText(items: List<String>) = items.joinToString(" + ") { typeLabel(it) }
 fun typeHint(t: String) = when (t) {
